@@ -1,0 +1,98 @@
+desc: row access policies grant the configured identity what its user and service account grantees name
+runners:
+  req: ${SESSION_USER_API}
+steps:
+  fixture:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE SCHEMA d;
+                CREATE TABLE d.t AS SELECT * FROM UNNEST([1, 2, 3, 4]) AS id;
+                CREATE ROW ACCESS POLICY alice ON d.t GRANT TO ('user:Alice@Example.com')
+                FILTER USING (id = 1);
+                CREATE ROW ACCESS POLICY bob ON d.t GRANT TO ('user:bob@example.com')
+                FILTER USING (id = 2);
+                CREATE ROW ACCESS POLICY bob_or_alice ON d.t
+                GRANT TO ('serviceAccount:bob@example.com', 'serviceAccount:alice@example.com')
+                FILTER USING (id = 3);
+              useLegacySql: false
+    test: current.res.status == 200
+  visible:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json: {query: 'SELECT ARRAY_AGG(id ORDER BY id) AS ids FROM d.t', useLegacySql: false}
+    test: |
+      current.res.status == 200 &&
+      current.res.body.rows[0].f[0].v[0].v == "1" &&
+      current.res.body.rows[0].f[0].v[1].v == "3" &&
+      len(current.res.body.rows[0].f[0].v) == 2
+  dml_without_true_filter:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json: {query: 'DELETE FROM d.t WHERE TRUE', useLegacySql: false}
+    test: |
+      current.res.status == 400 &&
+      current.res.body.error.message contains 'does not have full access for table'
+
+  true_filter_for_another_user:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE ROW ACCESS POLICY bob_all ON d.t GRANT TO ('user:bob@example.com')
+                FILTER USING (TRUE);
+                DELETE FROM d.t WHERE TRUE
+              useLegacySql: false
+    test: |
+      current.res.status == 400 &&
+      current.res.body.error.message contains 'does not have full access for table'
+
+  true_filter:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE ROW ACCESS POLICY alice_all ON d.t GRANT TO ('user:alice@example.com')
+                FILTER USING (TRUE);
+                DELETE FROM d.t WHERE id = 4;
+                SELECT COUNT(*) AS n FROM d.t
+              useLegacySql: false
+    test: current.res.status == 200 && current.res.body.rows[0].f[0].v == "3"
+  group:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                DROP ROW ACCESS POLICY alice_all ON d.t;
+                CREATE ROW ACCESS POLICY sales ON d.t GRANT TO ('group:sales@example.com')
+                FILTER USING (id = 4);
+                SELECT id FROM d.t
+              useLegacySql: false
+    test: |
+      current.res.status == 400 &&
+      current.res.body.error.message contains 'does not support reading a table whose row access policies grant group, domain or federated members'
+  group_with_true_filter:
+    req:
+      /projects/one/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE ROW ACCESS POLICY alice_all ON d.t GRANT TO ('user:alice@example.com')
+                FILTER USING (TRUE);
+                SELECT COUNT(*) AS n FROM d.t
+              useLegacySql: false
+    test: current.res.status == 200 && current.res.body.rows[0].f[0].v == "3"

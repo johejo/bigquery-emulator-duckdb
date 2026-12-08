@@ -17,6 +17,7 @@
 #include "src/field_schema.h"
 #include "src/gcs_uri.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/table_metadata.h"
 #include "src/text_encoding.h"
 
@@ -89,6 +90,11 @@ TableMetadata CommentMetadata(const std::optional<std::string>& comment) {
     metadata.clone = ParseBaseTableDefinition(object.value("cloneDefinition", json()), "cloneTime");
     metadata.snapshot =
         ParseBaseTableDefinition(object.value("snapshotDefinition", json()), "snapshotTime");
+    for (const json& policy : object.value("rowAccessPolicies", json::array())) {
+      metadata.row_access_policies.push_back(ParseRowAccessPolicyRecord(policy));
+    }
+    metadata.had_row_access_policies =
+        !metadata.row_access_policies.empty() || object.value("hadRowAccessPolicies", false);
     if (object.contains("creationTime") && object["creationTime"].is_string()) {
       metadata.creation_time = std::stoll(object["creationTime"].get<std::string>());
     }
@@ -231,6 +237,12 @@ std::string TableCommentStatement(const TableReference& table, TableMetadata met
   }
   if (metadata.external_data && metadata.external_data->given_schema) {
     comment["givenExternalSchema"] = true;
+  }
+  for (const RowAccessPolicy& policy : metadata.row_access_policies) {
+    comment["rowAccessPolicies"].push_back(RowAccessPolicyRecord(policy));
+  }
+  if (metadata.had_row_access_policies && metadata.row_access_policies.empty()) {
+    comment["hadRowAccessPolicies"] = true;
   }
   return std::format("COMMENT ON TABLE {} IS {}", QualifiedName(table),
                      metadata.empty() ? "NULL" : QuoteLiteral(comment.dump()));

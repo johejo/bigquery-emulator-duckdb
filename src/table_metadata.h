@@ -11,6 +11,7 @@
 #include "src/location.h"
 #include "src/partitioning.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 
 namespace bigquery_emulator_duckdb {
 
@@ -178,6 +179,11 @@ struct TableMetadata {
   std::optional<int64_t> expiration_time;  // Milliseconds since the Unix epoch.
   // Output only and persisted with the table; the Storage API's default stream uses it.
   int64_t creation_time = 0;  // Milliseconds since the Unix epoch; unknown for old tables.
+  // Row access policies, in creation order, which the Table resource does not show. Whether the
+  // table ever had any, since BigQuery restricts time travel on such a table even after they are
+  // dropped.
+  std::vector<RowAccessPolicy> row_access_policies;
+  bool had_row_access_policies = false;
 
   [[nodiscard]] bool empty() const {
     return !external_data && description.empty() && friendly_name.empty() && labels.empty() &&
@@ -185,7 +191,8 @@ struct TableMetadata {
            clustering.empty() && primary_key.empty() && foreign_keys.empty() &&
            default_rounding_mode == RoundingMode::kUnspecified && !clone.has_value() &&
            !snapshot.has_value() && !expiration_time.has_value() && !restored_from_snapshot &&
-           creation_time == 0 && !default_collation.has_value();
+           creation_time == 0 && !default_collation.has_value() && row_access_policies.empty() &&
+           !had_row_access_policies;
   }
   [[nodiscard]] bool partitioned() const {
     return time_partitioning.has_value() || range_partitioning.has_value();
@@ -205,7 +212,15 @@ struct DestinationTableProperties {
 // Why ordinary row writes are forbidden. Independent of how rows are read: a snapshot
 // reads native storage, while a converted read query need not imply a write restriction.
 // Metadata changes and explicit table replacement have their own validation.
-enum class TableWriteRestriction : uint8_t { kNone, kExternalNumericStorage, kSnapshot, kExternal };
+// kRowAccessPolicy: the table has row access policies, and none gives the statement's session user
+// TRUE filter access, which DML requires.
+enum class TableWriteRestriction : uint8_t {
+  kNone,
+  kExternalNumericStorage,
+  kSnapshot,
+  kExternal,
+  kRowAccessPolicy,
+};
 
 // The schema and metadata of a table as tables.get reports them.
 struct TableDescription {

@@ -11,6 +11,7 @@
 #include "src/field_schema.h"
 #include "src/references.h"
 #include "src/routine.h"
+#include "src/row_access_policy.h"
 #include "src/statement_resources.h"
 #include "src/table_metadata.h"
 
@@ -188,6 +189,19 @@ struct DatasetAlteration {
   bool if_exists = false;
 };
 
+// CREATE [OR REPLACE] ROW ACCESS POLICY [IF NOT EXISTS], DROP ROW ACCESS POLICY [IF EXISTS] or
+// DROP ALL ROW ACCESS POLICIES on `table`, which the emulator applies to the policies its
+// metadata records when the statement runs. `policy` has no times: the runtime sets them.
+struct RowAccessPolicyChange {
+  enum class Kind : uint8_t { kCreate, kDrop, kDropAll };
+  TableReference table;
+  Kind kind = Kind::kCreate;
+  RowAccessPolicy policy = {};
+  bool or_replace = false;
+  bool if_not_exists = false;
+  bool if_exists = false;
+};
+
 // A statement translated to DuckDB, with what the emulator needs to know about it besides its SQL.
 struct TranslatedStatement {
   // Empty for ALTER TABLE and ALTER SCHEMA, whose DuckDB statements depend on what the table or
@@ -218,6 +232,11 @@ struct TranslatedStatement {
   std::optional<DatasetDefinition> dataset;
   std::optional<DatasetAlteration> altered_dataset;
   std::optional<RoutineDefinition> routine;
+  std::optional<RowAccessPolicyChange> row_access_policy;
+  // The policies DROP ALL ROW ACCESS POLICIES drops, as JobStatistics2 reports them.
+  std::optional<int64_t> affected_row_access_policies;
+  // Whether the statement reads a table with row access policies.
+  bool row_level_security_applied = false;
   // Canonical GoogleSQL DDL, kept for resolving subsequent graph queries.
   std::optional<std::string> property_graph_definition;
   std::optional<TableReference> property_graph;

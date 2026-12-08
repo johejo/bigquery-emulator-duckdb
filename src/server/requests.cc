@@ -648,6 +648,17 @@ JobListRequest ParseJobList(const httplib::Request& request) {
   return result;
 }
 
+ListPage ParseRowAccessPolicyList(const httplib::Request& request) {
+  ListPage result{
+      .max_results = QueryParamInt(request, "pageSize", INT64_MAX),
+      .page_token = request.get_param_value("pageToken"),
+  };
+  if (result.max_results <= 0) {
+    result.max_results = INT64_MAX;
+  }
+  return result;
+}
+
 ListPage ParseListPage(const httplib::Request& request) {
   ListPage result{
       .max_results = QueryParamInt(request, "maxResults", INT64_MAX),

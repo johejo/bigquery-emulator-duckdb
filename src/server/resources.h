@@ -7,6 +7,8 @@
 #include <vector>
 
 #include "nlohmann/json_fwd.hpp"
+#include "src/references.h"
+#include "src/row_access_policy.h"
 
 namespace bigquery_emulator_duckdb {
 class ApiError;
@@ -32,7 +34,9 @@ struct RoutineListRequest;
 
 // resources.cc: the emulator's structs to BigQuery's JSON resources and responses.
 
-nlohmann::json ErrorBody(const ApiError& error);
+// BigQuery's error response for `error`. Without `details`, as the rowAccessPolicies methods
+// answer, it has no errors array.
+nlohmann::json ErrorBody(const ApiError& error, bool details = true);
 nlohmann::json JobResource(const Job& job);
 // Filters and pages `jobs` as `request` asks.
 nlohmann::json JobList(const std::vector<std::shared_ptr<const Job>>& jobs,
@@ -61,5 +65,8 @@ nlohmann::json InsertAllResponse(const std::vector<InsertError>& errors);
 nlohmann::json RoutineResource(const Routine& routine);
 // Filters, pages and projects routines sorted by ID.
 nlohmann::json RoutineList(const std::vector<Routine>& routines, const RoutineListRequest& request);
+// rowAccessPolicies.list: the policies of `table`, ordered and paged by ID.
+nlohmann::json RowAccessPolicyList(const TableReference& table,
+                                   std::vector<RowAccessPolicy> policies, const ListPage& page);
 
 }  // namespace bigquery_emulator_duckdb::server

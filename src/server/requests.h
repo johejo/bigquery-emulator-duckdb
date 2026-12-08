@@ -137,6 +137,9 @@ LoadRequest ParseLoadInsert(const std::string& project_id, const nlohmann::json&
 JobListRequest ParseJobList(const httplib::Request& request);
 // Resource listings ordered by ID.
 ListPage ParseListPage(const httplib::Request& request);
+// rowAccessPolicies.list pages by pageSize rather than maxResults; a size of 0 or less, as an
+// unset one, leaves the page unbounded.
+ListPage ParseRowAccessPolicyList(const httplib::Request& request);
 DatasetFilter ParseDatasetFilter(const httplib::Request& request);
 RoutineListRequest ParseRoutineList(const httplib::Request& request);
 TableGetRequest ParseTableGet(const httplib::Request& request);

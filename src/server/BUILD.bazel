@@ -154,7 +154,11 @@ cc_library(
     ],
     linkstatic = True,
     visibility = ["//:__pkg__"],
-    deps = ["@nlohmann_json//:json"],
+    deps = [
+        "//:references",
+        "//:row_access_policy",
+        "@nlohmann_json//:json",
+    ],
 )
 
 cc_library(
@@ -171,6 +175,7 @@ cc_library(
         "//:httplib",
         "//:logging",
         "//:references",
+        "//:row_access_policy",
         "//:table_metadata",
         "//:temporary_files",
         "@abseil-cpp//absl/log:absl_log",

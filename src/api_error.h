@@ -34,6 +34,14 @@ class ApiError : public std::runtime_error {
   }
   static ApiError NotFound(const std::string& message) { return {404, "notFound", message}; }
   static ApiError Duplicate(const std::string& message) { return {409, "duplicate", message}; }
+  static ApiError AccessDenied(const std::string& message) {
+    return {403, "accessDenied", message};
+  }
+  // An operation the resource's state does not allow, which newer APIs such as rowAccessPolicies
+  // report with status FAILED_PRECONDITION.
+  static ApiError FailedPrecondition(const std::string& message) {
+    return {400, "failedPrecondition", message};
+  }
   static ApiError Internal(const std::string& message) { return {500, "internalError", message}; }
   // An invalid or invalidQuery error saying the emulator does not support `what`.
   static ApiError Unsupported(std::string_view what) {

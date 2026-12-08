@@ -92,6 +92,14 @@ std::optional<std::string> Statement(const googlesql::ResolvedStatement& stateme
   if (statement.Is<googlesql::ResolvedDropSnapshotTableStmt>()) {
     return DropSnapshotTable(*statement.GetAs<googlesql::ResolvedDropSnapshotTableStmt>(), scope);
   }
+  if (statement.Is<googlesql::ResolvedCreateRowAccessPolicyStmt>()) {
+    return CreateRowAccessPolicy(*statement.GetAs<googlesql::ResolvedCreateRowAccessPolicyStmt>(),
+                                 scope);
+  }
+  if (statement.Is<googlesql::ResolvedDropRowAccessPolicyStmt>()) {
+    return DropRowAccessPolicy(*statement.GetAs<googlesql::ResolvedDropRowAccessPolicyStmt>(),
+                               scope);
+  }
   if (statement.Is<googlesql::ResolvedCreateProcedureStmt>()) {
     return CreateProcedure(*statement.GetAs<googlesql::ResolvedCreateProcedureStmt>(), scope);
   }
@@ -226,6 +234,12 @@ std::string StatementType(const googlesql::ResolvedStatement& statement) {
   }
   if (statement.Is<googlesql::ResolvedDropSnapshotTableStmt>()) {
     return "DROP_SNAPSHOT_TABLE";
+  }
+  if (statement.Is<googlesql::ResolvedCreateRowAccessPolicyStmt>()) {
+    return "CREATE_ROW_ACCESS_POLICY";
+  }
+  if (statement.Is<googlesql::ResolvedDropRowAccessPolicyStmt>()) {
+    return "DROP_ROW_ACCESS_POLICY";
   }
   if (statement.Is<googlesql::ResolvedCreateProcedureStmt>()) {
     return "CREATE_PROCEDURE";

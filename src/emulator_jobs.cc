@@ -39,6 +39,7 @@
 #include "src/parquet_metadata.h"
 #include "src/references.h"
 #include "src/result_googlesql.h"
+#include "src/row_access_policy.h"
 #include "src/schema_sql.h"
 #include "src/sql_runtime.h"
 #include "src/table_metadata.h"
@@ -321,7 +322,12 @@ std::shared_ptr<const Job> Emulator::RunLoad(LoadRequest request) {
     // The destination's schema, or none when the load creates it.
     std::optional<std::vector<FieldSchema>> existing;
     try {
-      existing = GetTable(load.destination_table, /*include_row_count=*/false).schema;
+      const TableInfo table = GetTable(load.destination_table, /*include_row_count=*/false);
+      // What a load does to a table's row access policies is not known.
+      if (!table.metadata.row_access_policies.empty()) {
+        throw ApiError::Unsupported("load jobs into tables with row access policies");
+      }
+      existing = table.schema;
     } catch (const ApiError& error) {
       if (error.http_status() != 404) {
         throw;
@@ -464,6 +470,23 @@ std::shared_ptr<const Job> Emulator::RunCopy(CopyRequest request) {
   job->project_id = request.project_id;
   job->job_id = request.job_id;
   job->configuration = request.copy;
+  // BigQuery's answer: it rejects a copy of a table with row access policies without TRUE filter
+  // access when the job is inserted.
+  for (TableReference source : request.copy.source_tables) {
+    source.project_id =
+        ResolveProject(source.project_id.empty() ? request.project_id : source.project_id);
+    try {
+      const TableInfo table = GetTable(source, /*include_row_count=*/false);
+      if (const auto& policies = table.metadata.row_access_policies;
+          !policies.empty() && !HasTrueFilterAccess(policies, backend_.SessionUser())) {
+        throw NoFullAccessError(table.reference);
+      }
+    } catch (const ApiError& error) {
+      if (error.http_status() != 404) {
+        throw;
+      }
+    }
+  }
   return RunJob(std::move(job), location, [&](Job& job) {
     auto& copy = std::get<CopyJob>(job.configuration);
     for (TableReference& source : copy.source_tables) {
@@ -524,6 +547,19 @@ std::shared_ptr<const Job> Emulator::RunCopy(CopyRequest request) {
         throw ApiError::Unsupported("copying tables with partition expiration");
       }
       CheckCopySource(copy, source, table.metadata);
+      // BigQuery's answers: a copy job of one table gives the destination the source's row
+      // access policies, replacing a replaced table's and adding to an appended table's. What
+      // other operations do is not known.
+      if (const auto& policies = table.metadata.row_access_policies; !policies.empty()) {
+        if (copy.source_tables.size() > 1 || copy.operation != CopyOperation::kCopy) {
+          throw ApiError::Unsupported(
+              "copy jobs of several tables or snapshots from tables with row access policies");
+        }
+        // Checked when the job was inserted; the policies may have changed since.
+        if (!HasTrueFilterAccess(policies, backend_.SessionUser())) {
+          throw NoFullAccessError(source);
+        }
+      }
       if (!table.metadata.resource_tags.empty()) {
         throw ApiError::Unsupported("copy jobs from tables with tags");
       }
@@ -544,14 +580,33 @@ std::shared_ptr<const Job> Emulator::RunCopy(CopyRequest request) {
     // (third_party/bigquery_docs/default-values.md).
     if (copy.write_disposition == WriteDisposition::kWriteAppend) {
       std::vector<FieldSchema> destination;
+      std::vector<RowAccessPolicy> policies;
       try {
-        destination = GetTable(copy.destination_table, /*include_row_count=*/true,
-                               /*expire=*/true, &expiration_lock)
-                          .schema;
+        TableInfo table = GetTable(copy.destination_table, /*include_row_count=*/true,
+                                   /*expire=*/true, &expiration_lock);
+        destination = std::move(table.schema);
+        policies = std::move(table.metadata.row_access_policies);
       } catch (const ApiError& error) {
         if (error.http_status() != 404) {
           throw;
         }
+      }
+      // BigQuery's answer: an appended copy fails when the tables have policies of the same ID.
+      std::string duplicates;
+      for (const RowAccessPolicy& policy : source_metadata.row_access_policies) {
+        if (std::ranges::find(policies, policy.policy_id, &RowAccessPolicy::policy_id) !=
+            policies.end()) {
+          duplicates += "  Policy Id: " + policy.policy_id + " on tables\n    " +
+                        TableName(first_source) + "\n    " + TableName(copy.destination_table) +
+                        "\n";
+        }
+      }
+      if (!duplicates.empty()) {
+        throw ApiError::Invalid(
+            "Copy job will result in row access policies with duplicate policy ids. Duplicate "
+            "policy ids found:\n" +
+            duplicates)
+            .WithLocation("");
       }
       for (const FieldSchema& field : destination) {
         const bool copied = std::ranges::any_of(schema, [&](const FieldSchema& column) {
@@ -573,6 +628,9 @@ std::shared_ptr<const Job> Emulator::RunCopy(CopyRequest request) {
     if (copy.source_tables.size() == 1) {
       metadata.default_collation = source_metadata.default_collation;
     }
+    // Only a copy of one table can have row access policies.
+    metadata.row_access_policies = source_metadata.row_access_policies;
+    metadata.had_row_access_policies = !metadata.row_access_policies.empty();
     if (copy.operation != CopyOperation::kCopy || keyed) {
       bool exists = true;
       try {
@@ -652,17 +710,25 @@ std::shared_ptr<const Job> Emulator::RunExtract(ExtractRequest request) {
     if (table.metadata.time_partitioning && table.metadata.time_partitioning->expiration_ms) {
       throw ApiError::Unsupported("extracting tables with partition expiration");
     }
+    // An extract writes only the rows the user can see, as a query reads them.
+    std::string relation = ReadTableRelation(backend_, source);
+    if (!table.metadata.row_access_policies.empty()) {
+      const RowAccessRead read =
+          ReadWithPolicies(table.metadata.row_access_policies, backend_.SessionUser());
+      if (read.filter) {
+        relation = "(SELECT * FROM " + relation + " WHERE " + *read.filter + ") AS _bq_row_access";
+      }
+    }
     if (parquet) {
       Execute(std::format("COPY (SELECT {} FROM {}) TO {} (FORMAT parquet, COMPRESSION {})",
-                          ParquetExtractColumns(table.schema), ReadTableRelation(backend_, source),
-                          QuoteLiteral(path),
+                          ParquetExtractColumns(table.schema), relation, QuoteLiteral(path),
                           encoding.compression == ExtractCompression::kNone
                               ? "uncompressed"
                               : ToLowerAscii(ExtractCompressionName(encoding.compression))));
       AnnotateParquetExtract(path, table.schema);
     } else {
-      const QueryResult result = Execute("SELECT " + ReadColumns(table.schema) + " FROM " +
-                                         ReadTableRelation(backend_, source));
+      const QueryResult result =
+          Execute("SELECT " + ReadColumns(table.schema) + " FROM " + relation);
       const TextExtractFormatOptions options =
           ParseTextExtractFormatOptions(encoding.format, extract.configuration);
       WriteTextExtract(

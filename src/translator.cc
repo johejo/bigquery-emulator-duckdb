@@ -43,7 +43,8 @@ std::optional<TranslatedStatement> TranslateStatement(
   const bool definition = translated.statement_type == "CREATE_VIEW" ||
                           translated.statement_type == "CREATE_MATERIALIZED_VIEW" ||
                           translated.statement_type == "CREATE_FUNCTION" ||
-                          translated.statement_type == "CREATE_TABLE_FUNCTION";
+                          translated.statement_type == "CREATE_TABLE_FUNCTION" ||
+                          translated.statement_type == "CREATE_ROW_ACCESS_POLICY";
   translated.resources = definition ? nullptr : defaults.resources;
   translator::Context context{
       .functions = functions,

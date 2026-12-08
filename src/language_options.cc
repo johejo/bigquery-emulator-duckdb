@@ -50,6 +50,9 @@ const googlesql::LanguageOptions& GoogleSqlLanguageOptions() {
     options->DisableLanguageFeature(googlesql::FEATURE_SQL_GRAPH_MEASURE_ALLOW_COLUMNS);
     // BigQuery rejects JSONPath wildcard and descendant operators, including in lax mode.
     options->DisableLanguageFeature(googlesql::FEATURE_JSONPATH_WILDCARDS_AND_DESCENDANT);
+    // BigQuery's CREATE ROW ACCESS POLICY takes GRANT TO (...) and FILTER USING, and may leave out
+    // GRANT TO, which only the new syntax allows; the legacy syntax requires it.
+    options->DisableLanguageFeature(googlesql::FEATURE_ALLOW_LEGACY_ROW_ACCESS_POLICY_SYNTAX);
     // BigQuery rejects LookupTable with literal, quoted and constant-expression table names.
     options->DisableLanguageFeature(googlesql::FEATURE_LOOKUP_TABLE_TVF);
     // GoogleSQL's released VECTOR_SEARCH has only the batch form, with max_distance rather than

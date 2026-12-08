@@ -12,9 +12,11 @@
 #include "src/backend.h"
 #include "src/ddl_write.h"
 #include "src/duckdb_catalog.h"
+#include "src/duckdb_sql.h"
 #include "src/function_catalog/catalog.h"
 #include "src/location.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/sql_runtime.h"
 #include "src/table_comments.h"
 #include "src/table_history.h"
@@ -195,6 +197,9 @@ void SqlRuntime::CheckRelationTarget(Backend& backend, const TranslatedStatement
 std::optional<std::vector<std::string>> SqlRuntime::AlterationStatements(
     const TranslatedStatement& translation, Backend* session) {
   Backend& backend = session != nullptr ? *session : backend_;
+  if (const auto& change = translation.row_access_policy) {
+    return RowAccessPolicyStatements(backend, *change);
+  }
   if (const auto& alteration = translation.altered_view) {
     const auto& table = alteration->table;
     const auto comment = ViewComment(backend, table);
@@ -244,6 +249,24 @@ std::optional<std::vector<std::string>> SqlRuntime::AlterationStatements(
     }
     auto schema = TableSchema(backend, table);
     const TableMetadata metadata = CommentMetadata(*comment);
+    for (const auto& action : alteration->actions) {
+      const auto* drop = std::get_if<DropColumnAction>(&action);
+      if (drop == nullptr) {
+        continue;
+      }
+      const auto reader =
+          std::ranges::find_if(metadata.row_access_policies, [drop](const RowAccessPolicy& policy) {
+            return std::ranges::any_of(policy.columns, [drop](const std::string& column) {
+              return ToLowerAscii(column) == ToLowerAscii(drop->name);
+            });
+          });
+      if (reader != metadata.row_access_policies.end()) {
+        throw ApiError::InvalidQuery("Column `" + drop->name +
+                                     "` cannot be dropped because it is used in a row access "
+                                     "policy.")
+            .WithLocation("q");
+      }
+    }
     auto statements =
         AlterTableStatements(*alteration, schema, metadata, functions_.timestamp_precision());
     if (std::ranges::any_of(alteration->actions, [](const TableAlterAction& action) {

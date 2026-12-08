@@ -108,6 +108,7 @@ grpc::Status Guard(F&& body) {
     const std::string message = error.what();
     const grpc::StatusCode code = error.http_status() == 404   ? grpc::StatusCode::NOT_FOUND
                                   : error.http_status() == 409 ? grpc::StatusCode::ALREADY_EXISTS
+                                  : error.http_status() == 403 ? grpc::StatusCode::PERMISSION_DENIED
                                   : error.http_status() >= 500 ? grpc::StatusCode::INTERNAL
                                   : message.find("does not support") != std::string::npos
                                       ? grpc::StatusCode::UNIMPLEMENTED

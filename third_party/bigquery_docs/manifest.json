@@ -113,6 +113,14 @@
       "updateTime": "2026-10-11T03:47:52Z"
     },
     {
+      "url": "https://docs.cloud.google.com/bigquery/docs/information-schema-row-access-policies",
+      "file": "third_party/bigquery_docs/information-schema-row-access-policies.md",
+      "name": "documents/docs.cloud.google.com/bigquery/docs/information-schema-row-access-policies",
+      "title": "ROW_ACCESS_POLICIES view",
+      "sha256": "4a72f2578273464485169723b671747afe99272af2ab189d9e737a283912eee8",
+      "updateTime": "2026-11-18T21:33:19Z"
+    },
+    {
       "url": "https://docs.cloud.google.com/bigquery/docs/information-schema-snapshots",
       "file": "third_party/bigquery_docs/information-schema-snapshots.md",
       "name": "documents/docs.cloud.google.com/bigquery/docs/information-schema-snapshots",
@@ -183,6 +191,14 @@
       "title": "BigQuery locations",
       "sha256": "2c04af3d070d61fa0d31f4f4b7d7a1fea75fccffee8a5101e84692a60d349c7c",
       "updateTime": "2026-10-09T16:58:25Z"
+    },
+    {
+      "url": "https://docs.cloud.google.com/bigquery/docs/managing-row-level-security",
+      "file": "third_party/bigquery_docs/managing-row-level-security.md",
+      "name": "documents/docs.cloud.google.com/bigquery/docs/managing-row-level-security",
+      "title": "Use row-level security",
+      "sha256": "929c5259fae9b538ae9d0f5eb78fbcac44b33e16ae8dece3198c82690a267d3d",
+      "updateTime": "2026-11-18T19:50:08Z"
     },
     {
       "url": "https://docs.cloud.google.com/bigquery/docs/managing-views",
@@ -527,6 +543,14 @@
       "title": "Method: routines.update",
       "sha256": "d65c06210cc75a980c0dcde24b622f25015fc56a37fc149c2f131d3fae2c1bda",
       "updateTime": "2026-05-30T12:26:19Z"
+    },
+    {
+      "url": "https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/rowAccessPolicies",
+      "file": "third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies.md",
+      "name": "documents/docs.cloud.google.com/bigquery/docs/reference/rest/v2/rowAccessPolicies",
+      "title": "REST Resource: rowAccessPolicies",
+      "sha256": "3cc81498381d3e21f7ffce2b268a91644e3d615c2cc68354757479b15ab53f3a",
+      "updateTime": "2026-03-25T00:03:33Z"
     },
     {
       "url": "https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/rowAccessPolicies/batchDelete",
@@ -1137,6 +1161,14 @@
       "updateTime": "2026-10-02T03:43:15Z"
     },
     {
+      "url": "https://docs.cloud.google.com/bigquery/docs/row-level-security-intro",
+      "file": "third_party/bigquery_docs/row-level-security-intro.md",
+      "name": "documents/docs.cloud.google.com/bigquery/docs/row-level-security-intro",
+      "title": "Introduction to BigQuery row-level security",
+      "sha256": "e47a1ad5d808a12763a28c56c1b45fde57faba283a536c2312db7179a2de3b96",
+      "updateTime": "2026-11-18T21:33:19Z"
+    },
+    {
       "url": "https://docs.cloud.google.com/bigquery/docs/schema-detect",
       "file": "third_party/bigquery_docs/schema-detect.md",
       "name": "documents/docs.cloud.google.com/bigquery/docs/schema-detect",
@@ -1271,6 +1303,14 @@
       "title": "Work with user-defined functions in Python",
       "sha256": "359ad4bdc0266227b700e2a4bf03cc10a2aa3f6753bf2133914701e51ae2f962",
       "updateTime": "2026-10-24T03:38:53Z"
+    },
+    {
+      "url": "https://docs.cloud.google.com/bigquery/docs/using-row-level-security-with-features",
+      "file": "third_party/bigquery_docs/using-row-level-security-with-features.md",
+      "name": "documents/docs.cloud.google.com/bigquery/docs/using-row-level-security-with-features",
+      "title": "Using row-level security with other BigQuery features",
+      "sha256": "f259831f3d03fdfa783f346839f73bf03400c1204181feebf56c097d00a5e3cb",
+      "updateTime": "2026-10-02T03:44:00Z"
     },
     {
       "url": "https://docs.cloud.google.com/bigquery/docs/views",

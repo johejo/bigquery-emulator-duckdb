@@ -52,6 +52,19 @@ class TableSource {
     return std::nullopt;
   }
 
+  // ReadQuery without `table`'s row access policies, for a view's DuckDB definition: queries read
+  // the view through its GoogleSQL query, which applies them.
+  virtual std::optional<TableRead> UnfilteredReadQuery(const TableReference& table) {
+    return ReadQuery(table);
+  }
+
+  // Whether `table` has row access policies, which filter what a query reads from it.
+  virtual bool HasRowAccessPolicies(const TableReference& /*table*/) { return false; }
+  // Whether the statement's identity has TRUE filter access to `table`, or `table` has no row
+  // access policies. Throws ApiError::Unsupported when that depends on members the emulator
+  // cannot match.
+  virtual bool HasTrueFilterAccess(const TableReference& /*table*/) { return true; }
+
   // Runtime-owned visibility for existing DML targets, qualified by `alias`. Unlike ReadQuery,
   // this restricts target selection without replacing the writable physical relation.
   virtual std::optional<std::string> DmlTargetFilter(const TableReference& /*table*/,

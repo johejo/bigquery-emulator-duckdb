@@ -20,13 +20,13 @@ rejected.
 
 | Section | Supported | Partial |
 | --- | --- | --- |
-| [Graphs](#graphs) | 3 | 2 |
+| [Graphs](#graphs) | 2 | 3 |
 | [Queries](#queries) | 36 | 3 |
 | [DML](#dml) | 9 | 0 |
-| [DDL](#ddl) | 27 | 6 |
+| [DDL](#ddl) | 28 | 7 |
 | [Collation](#collation) | 15 | 0 |
 | [Multi-statement queries](#multi-statement-queries) | 11 | 2 |
-| [INFORMATION_SCHEMA](#information_schema) | 13 | 0 |
+| [INFORMATION_SCHEMA](#information_schema) | 14 | 0 |
 
 ## Graphs
 
@@ -35,7 +35,7 @@ rejected.
 | `CREATE PROPERTY GRAPH` | Partial | [Graph limits](compatibility.md#graphs). Unsupported: graph property options, annotated properties or properties that call user-defined functions or read parameters, variables or constants. |
 | `DROP PROPERTY GRAPH` | Supported |  |
 | `GRAPH_EXPAND` | Supported | [Graph limits](compatibility.md#graphs). |
-| `GRAPH_TABLE` | Supported | [Graph limits](compatibility.md#graphs). |
+| `GRAPH_TABLE` | Partial | [Graph limits](compatibility.md#graphs). Unsupported: graph queries of tables with row access policies. |
 | GQL queries | Partial | [Graph limits](compatibility.md#graphs). Unsupported: GQL CALL reading external storage or required partition filters. |
 
 ## Queries
@@ -119,6 +119,8 @@ rejected.
 | `DROP TABLE` | Supported |  |
 | `DROP EXTERNAL TABLE` | Supported |  |
 | `DROP SNAPSHOT TABLE` | Supported |  |
+| `CREATE ROW ACCESS POLICY` | Partial | See [Row access policies](compatibility.md#row-access-policies). Unsupported: SECURE_CONTEXT in row access policies; reading a table with row access policies without --session-user; row access policies with parameters or variables; row access policies with subqueries. |
+| `DROP ROW ACCESS POLICY` | Supported |  |
 | `ALTER TABLE` | Supported | See [Options and expiration](compatibility.md#options-and-expiration), [Column defaults](compatibility.md#column-defaults) and [External tables](compatibility.md#external-tables). |
 | `CREATE SCHEMA` | Partial | See [Datasets](compatibility.md#datasets). Unsupported: BigQuery Omni location aws-us-east-1. |
 | `DROP SCHEMA` | Supported |  |
@@ -183,6 +185,7 @@ rejected.
 | `TABLE_OPTIONS` | Supported |  |
 | `TABLE_CONSTRAINTS` | Supported | See [Primary and foreign keys](compatibility.md#primary-and-foreign-keys). |
 | `KEY_COLUMN_USAGE` | Supported | See [Primary and foreign keys](compatibility.md#primary-and-foreign-keys). |
+| `ROW_ACCESS_POLICIES` | Supported |  |
 | `PARTITIONS` | Supported | See [Partitioning and clustering](compatibility.md#partitioning-and-clustering). |
 | `COLUMNS` | Supported |  |
 | `COLUMN_FIELD_PATHS` | Supported |  |

@@ -38,3 +38,47 @@ steps:
     test: |
       current.res.status == 400 &&
       current.res.body.error.message == 'SAFE with function session_user is not supported.'
+  row_access_fixture:
+    req:
+      /projects/test/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE SCHEMA row_access;
+                CREATE TABLE row_access.t AS SELECT 1 AS id UNION ALL SELECT 2;
+                CREATE ROW ACCESS POLICY everyone ON row_access.t GRANT TO ('allUsers')
+                FILTER USING (id = 1);
+              useLegacySql: false
+    test: current.res.status == 200
+  row_access_everyone:
+    req:
+      /projects/test/queries:
+        post:
+          body:
+            application/json: {query: 'SELECT id FROM row_access.t', useLegacySql: false}
+    test: current.res.status == 200 && current.res.body.totalRows == "1"
+  row_access_user:
+    req:
+      /projects/test/queries:
+        post:
+          body:
+            application/json:
+              query: >-
+                CREATE ROW ACCESS POLICY alice ON row_access.t GRANT TO ('user:alice@example.com')
+                FILTER USING (id = 2);
+                SELECT id FROM row_access.t
+              useLegacySql: false
+    test: |
+      current.res.status == 400 &&
+      current.res.body.error.message contains 'does not support reading a table with row access policies without --session-user'
+  # Defining a view reads no rows, so it does not depend on the policy the emulator cannot match.
+  row_access_view:
+    req:
+      /projects/test/queries:
+        post:
+          body:
+            application/json:
+              query: CREATE VIEW row_access.v AS SELECT id FROM row_access.t
+              useLegacySql: false
+    test: current.res.status == 200

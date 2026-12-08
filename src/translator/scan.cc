@@ -42,6 +42,7 @@
 #include "src/table_metadata.h"
 #include "src/table_source.h"
 #include "src/timestamp_precision.h"
+#include "src/translated_statement.h"
 #include "src/translator/aggregate.h"
 #include "src/translator/collation.h"
 #include "src/translator/context.h"
@@ -668,6 +669,9 @@ std::optional<Relation> GraphCallTvf(const googlesql::ResolvedTVFScan& tvf, cons
   for (const auto* table : tables) {
     const auto* stored =
         dynamic_cast<const BigQueryTable*>(table->GetAs<googlesql::ResolvedTableScan>()->table());
+    if (stored != nullptr && stored->HasRowAccessPolicies()) {
+      return Unsupported(scope, "graph queries of tables with row access policies");
+    }
     const auto description = stored == nullptr ? std::nullopt : stored->Describe();
     if (stored != nullptr &&
         (stored->ReadQuery() || (description && description->metadata.require_partition_filter))) {
@@ -1186,7 +1190,10 @@ std::optional<std::string> TimeTravelRows(const googlesql::ResolvedTableScan& sc
       !expression.type()->IsTimestamp()) {
     return Unsupported(scope, "FOR SYSTEM_TIME AS OF this table");
   }
-  if (stored->WriteRestriction() == TableWriteRestriction::kExternalNumericStorage) {
+  // Tables with row access policies are native, and their write restriction depends on TRUE
+  // filter access, which the time travel check that denies them must not precede.
+  if (!stored->HasRowAccessPolicies() &&
+      stored->WriteRestriction() == TableWriteRestriction::kExternalNumericStorage) {
     return Unsupported(scope, "FOR SYSTEM_TIME AS OF external numeric storage");
   }
   if (!ZoneIndependent(expression)) {
@@ -1361,11 +1368,19 @@ std::optional<Relation> ScanBody(const googlesql::ResolvedScan& scan, const Scop
     // A view such as INFORMATION_SCHEMA.TABLES is read from the query that computes it.
     const auto* sql_table = dynamic_cast<const SqlTable*>(table->table());
     const auto* stored_table = dynamic_cast<const BigQueryTable*>(table->table());
+    // A view's definition reads no rows, so leaves the policies to queries of the view.
+    if (stored_table != nullptr && stored_table->HasRowAccessPolicies() &&
+        !scope.context.defines_view) {
+      scope.context.statement.row_level_security_applied = true;
+    }
     const auto read_query = [&]() -> std::optional<std::string> {
       if (history || stored_table == nullptr) {
         return std::nullopt;
       }
-      std::optional<TableRead> definition = stored_table->ReadQuery();
+      // A view's definition leaves row access policies to queries of the view.
+      std::optional<TableRead> definition = scope.context.defines_view
+                                                ? stored_table->UnfilteredReadQuery()
+                                                : stored_table->ReadQuery();
       // A view's DuckDB definition cannot hold a read that one statement prepares, such as of
       // an external table's files: queries of the view read the table through its GoogleSQL
       // query.

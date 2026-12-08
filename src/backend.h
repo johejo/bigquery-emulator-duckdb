@@ -52,6 +52,8 @@ class Backend {
   // A single-threaded connection to the same database. Its open transaction rolls back when
   // the session is destroyed; catalog reads and statements share its uncommitted changes.
   std::unique_ptr<Backend> NewSession();
+  // The identity SESSION_USER() returns, if one is configured.
+  [[nodiscard]] const std::optional<std::string>& SessionUser() const;
   // Runs BEGIN TRANSACTION, COMMIT or ROLLBACK on a session.
   void Transaction(const std::string& statement);
   // Whether this is a session with an open transaction.

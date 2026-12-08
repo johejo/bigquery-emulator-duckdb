@@ -1,0 +1,885 @@
+version: 1
+# Expectations are BigQuery's answers, recorded in the sidecar, except for
+# create_table_clone_without_true_filter, create_snapshot_without_true_filter and
+# copy_job_without_true_filter, whose 403 responses collection reports as operational failures.
+# Their expectations are from the collection runs' logs:
+#   Access Denied: Table PROJECT:DATASET.t: User does not have full access for table
+#   PROJECT:DATASET.t due to row access policies.
+# time_travel_after_create_or_replace and time_travel_after_query_truncate also failed so,
+# with "Access Denied: BigQuery BigQuery: Time travel on table t@1796526210761 is forbidden as it
+# has (or has had) row access policies." (the time read varies).
+# Grantees are allAuthenticatedUsers, which includes whoever runs the scenario; a runner lacks
+# TRUE filter access to a table whose only policy is "us".
+description: Writes to and copies of tables with row access policies, and policy requests.
+vars:
+  dataset: bqa_${run}_${case}
+  table: '`${project}.${dataset}.t`'
+  fixture: >-
+    CREATE TABLE ${table} AS
+    SELECT * FROM UNNEST([STRUCT(1 AS id, 'US' AS region), (2, 'EU')]);
+  shoes: >-
+    CREATE ROW ACCESS POLICY us ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (region = "US");
+  true_filter: >-
+    CREATE ROW ACCESS POLICY all_access ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (TRUE);
+  setup: ''
+  followup: SELECT ARRAY_AGG(id ORDER BY id) AS ids FROM ${table}
+  copies: >-
+    SELECT table_name, row_access_policy_name
+    FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    ORDER BY table_name, row_access_policy_name
+  no_full_access: >-
+    Access Denied: Table ${project}:${dataset}.t: User does not have full access for table
+    ${project}:${dataset}.t due to row access policies.
+templates:
+  statement:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: statement
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${statement}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          status: /status
+          error: /body/error
+          rows: /body/rows
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  rest_post:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        observe:
+          status: /status
+          error: /body/error
+          insertErrors: /body/insertErrors
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  # A request that fails, followed by a query that shows what it changed.
+  rest_post_failure:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        expectFailure: true
+        observe:
+          status: /status
+          errorStatus: /body/error/status
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  # Time travel after the setup.
+  travel:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: time_travel
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: SELECT COUNT(*) FROM ${table} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+            useLegacySql: false
+            timeoutMs: 200000
+        expectFailure: true
+        observe:
+          status: /status
+          errorStatus: /body/error/status
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  # Time travel after a job.
+  job_travel:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: insert
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/jobs
+          body: ${job}
+        bind:
+          job: /body/jobReference/jobId
+        observe:
+          status: /status
+      - name: done
+        rest:
+          method: GET
+          path: /bigquery/v2/projects/${project}/jobs/${job}?location=US
+        until:
+          /body/status/state: DONE
+        observe:
+          errorResult: /body/status/errorResult
+      - name: time_travel
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: SELECT COUNT(*) FROM ${table} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+            useLegacySql: false
+            timeoutMs: 200000
+        expectFailure: true
+        observe:
+          status: /status
+          errorStatus: /body/error/status
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  job:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: insert
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/jobs
+          body: ${job}
+        bind:
+          job: /body/jobReference/jobId
+        observe:
+          status: /status
+      - name: done
+        rest:
+          method: GET
+          path: /bigquery/v2/projects/${project}/jobs/${job}?location=US
+        until:
+          /body/status/state: DONE
+        observe:
+          errorResult: /body/status/errorResult
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+cases:
+  - name: copy_job
+    description: A copy job gives the destination the source's policies.
+    template: job
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: copied}, {v: all_access}]}
+          - {f: [{v: t}, {v: all_access}]}
+  - name: copy_job_append
+    description: Appending a copy adds the source's policies to the destination's.
+    template: job
+    vars:
+      setup: >-
+        ${true_filter}
+        CREATE TABLE `${project}.${dataset}.copied` AS SELECT 3 AS id, 'EU' AS region;
+        CREATE ROW ACCESS POLICY eu ON `${project}.${dataset}.copied`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (region = 'EU');
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+            writeDisposition: WRITE_APPEND
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: copied}, {v: all_access}]}
+          - {f: [{v: copied}, {v: eu}]}
+          - {f: [{v: t}, {v: all_access}]}
+  - name: query_destination_append
+    description: A query job appends to a table with policies.
+    template: job
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_APPEND
+      followup: SELECT ARRAY_AGG(id ORDER BY id) AS ids FROM ${table}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}, {v: '3'}]}]}]
+  - name: query_destination_truncate
+    description: A query job that replaces a table's rows drops its policies.
+    template: job
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_TRUNCATE
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup: {}
+  # Copies without TRUE filter access, which all but LIKE deny, as COPY does.
+  - name: create_table_clone_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: CREATE TABLE `${project}.${dataset}.cloned` CLONE ${table}
+      followup: ${copies}
+    description: See the header.
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 403
+          body:
+            error:
+              code: 403
+              message: ${no_full_access}
+              errors:
+                - domain: global
+                  message: ${no_full_access}
+                  reason: accessDenied
+              status: PERMISSION_DENIED
+  - name: create_snapshot_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: CREATE SNAPSHOT TABLE `${project}.${dataset}.saved` CLONE ${table}
+      followup: ${copies}
+    description: See the header.
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 403
+          body:
+            error:
+              code: 403
+              message: ${no_full_access}
+              errors:
+                - domain: global
+                  message: ${no_full_access}
+                  reason: accessDenied
+              status: PERMISSION_DENIED
+  - name: create_table_like_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: CREATE TABLE `${project}.${dataset}.liked` LIKE ${table}
+      followup: ${copies}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - {f: [{v: liked}, {v: us}]}
+          - {f: [{v: t}, {v: us}]}
+  - name: insert_all_without_true_filter
+    template: rest_post
+    vars:
+      setup: ${shoes}
+      resource: datasets/${dataset}/tables/t/insertAll
+      body:
+        rows:
+          - json: {id: 3, region: EU}
+    expect:
+      setup: {}
+      request: {status: 200}
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  # Policies and grantees.
+  - name: list_order
+    description: The list is in policy ID or creation order, which agree here.
+    template: statement
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 1);
+        CREATE ROW ACCESS POLICY b ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      statement: >-
+        SELECT ARRAY_AGG(row_access_policy_name)
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    expect:
+      setup: {}
+      statement:
+        status: 200
+        rows: [{f: [{v: [{v: a}, {v: b}]}]}]
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: batch_delete_missing
+    description: >-
+      batchDelete fails as if it would delete the last policy when it names as many IDs as the
+      table has, even if one is missing.
+    template: rest_post
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 1);
+        CREATE ROW ACCESS POLICY b ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [a, missing]
+      followup: SELECT ARRAY_AGG(id ORDER BY id) AS ids FROM ${table}
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Dropping the last row access policy would make the table accessible to all users
+                who have access to the table. If this is intended, please set force to true.
+              status: FAILED_PRECONDITION
+  - name: unknown_member_type
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON ${table} GRANT TO ('team:someone@example.com')
+        FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on
+                table ${project}:${dataset}.t: The member team:someone@example.com is of an unknown
+                type. Please set a valid type prefix for the member.
+              errors:
+                - domain: global
+                  message: >-
+                    Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p
+                    on table ${project}:${dataset}.t: The member team:someone@example.com is of an
+                    unknown type. Please set a valid type prefix for the member.
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  - name: on_snapshot
+    template: statement
+    vars:
+      setup: CREATE SNAPSHOT TABLE `${project}.${dataset}.saved` CLONE ${table};
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON `${project}.${dataset}.saved`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Row access policies are only supported on BigQuery tables, BigLake external tables,
+                and BigQuery tables for Apache Iceberg
+              errors:
+                - domain: global
+                  message: >-
+                    Row access policies are only supported on BigQuery tables, BigLake external
+                    tables, and BigQuery tables for Apache Iceberg
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  # Copies that replace or append to a table, and copies without TRUE filter access.
+  - name: copy_job_without_true_filter
+    description: See the header.
+    template: job
+    vars:
+      setup: ${shoes}
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert:
+        error:
+          status: 403
+          body:
+            error:
+              code: 403
+              message: ${no_full_access}
+              errors:
+                - domain: global
+                  message: ${no_full_access}
+                  reason: accessDenied
+              status: PERMISSION_DENIED
+  - name: copy_job_truncate
+    description: A copy that replaces a table replaces its policies with the source's.
+    template: job
+    vars:
+      setup: >-
+        ${true_filter}
+        CREATE TABLE `${project}.${dataset}.copied` AS SELECT 3 AS id, 'EU' AS region;
+        CREATE ROW ACCESS POLICY eu ON `${project}.${dataset}.copied`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (region = 'EU');
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+            writeDisposition: WRITE_TRUNCATE
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: copied}, {v: all_access}]}
+          - {f: [{v: t}, {v: all_access}]}
+  - name: copy_job_truncate_without_policies
+    description: A copy that replaces a table gives it the source's policies.
+    template: job
+    vars:
+      setup: >-
+        ${true_filter}
+        CREATE TABLE `${project}.${dataset}.copied` AS SELECT 3 AS id, 'EU' AS region;
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+            writeDisposition: WRITE_TRUNCATE
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: copied}, {v: all_access}]}
+          - {f: [{v: t}, {v: all_access}]}
+  - name: copy_job_append_same_id
+    description: Appending a copy whose policy ID the destination has fails.
+    template: job
+    vars:
+      setup: >-
+        ${true_filter}
+        CREATE TABLE `${project}.${dataset}.copied` AS SELECT 3 AS id, 'EU' AS region;
+        CREATE ROW ACCESS POLICY all_access ON `${project}.${dataset}.copied`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (region = 'EU');
+      job:
+        configuration:
+          copy:
+            sourceTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: copied}
+            writeDisposition: WRITE_APPEND
+      followup: >-
+        SELECT table_name, row_access_policy_name, filter_predicate
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+        ORDER BY table_name, row_access_policy_name
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done:
+        errorResult:
+          message: "Copy job will result in row access policies with duplicate policy ids.\
+            \ Duplicate policy ids found:\n  Policy Id: all_access on tables\n\
+            \    ${project}:${dataset}.t\n    ${project}:${dataset}.copied\n"
+          reason: invalid
+      followup:
+        rows:
+          - {f: [{v: copied}, {v: all_access}, {v: "region = 'EU'"}]}
+          - {f: [{v: t}, {v: all_access}, {v: 'TRUE'}]}
+  # Query jobs that keep or drop a destination's policies.
+  - name: query_destination_append_policies
+    description: A query job that appends to a table keeps its policies.
+    template: job
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_APPEND
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: t}, {v: all_access}]}
+  - name: query_destination_append_without_true_filter
+    description: A query job appends to a table without TRUE filter access.
+    template: job
+    vars:
+      setup: ${shoes}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_APPEND
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: [{v: '1'}]}]}
+  - name: query_destination_truncate_without_true_filter
+    description: A query job replaces a table without TRUE filter access and drops its policies.
+    template: job
+    vars:
+      setup: ${shoes}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_TRUNCATE
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup: {}
+  - name: query_destination_truncate_data
+    description: WRITE_TRUNCATE_DATA keeps a table's policies.
+    template: job
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_TRUNCATE_DATA
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: t}, {v: all_access}]}
+  # batchDelete with missing or repeated IDs.
+  - name: batch_delete_only_missing
+    description: >-
+      Deleting only a missing ID from a table with one policy fails as deleting the last would.
+    template: rest_post
+    vars:
+      setup: ${shoes}
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [missing]
+      followup: ${copies}
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Dropping the last row access policy would make the table accessible to all users
+                who have access to the table. If this is intended, please set force to true.
+              status: FAILED_PRECONDITION
+  - name: batch_delete_missing_of_three
+    description: A missing ID fails batchDelete when other policies would remain.
+    template: rest_post
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 1);
+        CREATE ROW ACCESS POLICY b ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+        CREATE ROW ACCESS POLICY c ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 3);
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [a, missing]
+      followup: ${copies}
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 404
+          body:
+            error:
+              code: 404
+              message: 'Not found: Row access policy missing on table ${project}:${dataset}.t'
+              status: NOT_FOUND
+  - name: batch_delete_duplicate_ids
+    description: An ID given twice counts once toward the table's last policy.
+    template: rest_post
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 1);
+        CREATE ROW ACCESS POLICY b ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [a, a]
+      followup: ${copies}
+    expect:
+      setup: {}
+      request: {status: 200}
+      followup:
+        rows:
+          - {f: [{v: t}, {v: b}]}
+  - name: query_destination_truncate_data_without_true_filter
+    description: WRITE_TRUNCATE_DATA needs no TRUE filter access and keeps the table's policies.
+    template: job
+    vars:
+      setup: ${shoes}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_TRUNCATE_DATA
+      followup: ${copies}
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      followup:
+        rows:
+          - {f: [{v: t}, {v: us}]}
+  - name: batch_delete_missing_keeps_others
+    description: batchDelete with a missing ID deletes none of the others.
+    template: rest_post_failure
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 1);
+        CREATE ROW ACCESS POLICY b ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+        CREATE ROW ACCESS POLICY c ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 3);
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [a, missing]
+      followup: ${copies}
+    expect:
+      setup: {}
+      request: {status: 404, errorStatus: NOT_FOUND}
+      followup:
+        rows:
+          - {f: [{v: t}, {v: a}]}
+          - {f: [{v: t}, {v: b}]}
+          - {f: [{v: t}, {v: c}]}
+  # Time travel on replaced tables.
+  - name: time_travel_after_create_or_replace
+    description: A table CREATE OR REPLACE TABLE replaces still had its policies. See the header.
+    template: travel
+    vars:
+      setup: >-
+        ${true_filter}
+        CREATE OR REPLACE TABLE ${table} AS SELECT 3 AS id, 'EU' AS region;
+    expect:
+      setup: {}
+      time_travel: {status: 403, errorStatus: PERMISSION_DENIED}
+  - name: time_travel_after_query_truncate
+    description: A table a query job's WRITE_TRUNCATE replaces still had its policies. See the header.
+    template: job_travel
+    vars:
+      setup: ${true_filter}
+      job:
+        configuration:
+          query:
+            query: SELECT 3 AS id, 'EU' AS region
+            useLegacySql: false
+            destinationTable: {projectId: '${project}', datasetId: '${dataset}', tableId: t}
+            writeDisposition: WRITE_TRUNCATE
+    expect:
+      setup: {}
+      insert: {status: 200}
+      done: {}
+      time_travel: {status: 403, errorStatus: PERMISSION_DENIED}

@@ -20,6 +20,9 @@ class ResolvedCreateTableAsSelectStmt;
 class ResolvedCreateTableStmt;
 // Keep the heavy resolved AST header out of the DDL dispatcher interface.
 class ResolvedCreateExternalTableStmt;
+// Likewise for the row access policy statements' dispatchers.
+class ResolvedCreateRowAccessPolicyStmt;
+class ResolvedDropRowAccessPolicyStmt;
 class ResolvedCreateViewBase;
 class ResolvedDropFunctionStmt;
 class ResolvedDropMaterializedViewStmt;
@@ -53,6 +56,11 @@ std::optional<std::string> CreateSchema(const googlesql::ResolvedCreateSchemaStm
 std::optional<std::string> AlterSchema(const googlesql::ResolvedAlterSchemaStmt& alter,
                                        const Scope& scope);
 std::optional<std::string> Drop(const googlesql::ResolvedDropStmt& drop, const Scope& scope);
+// Record the change in TranslatedStatement::row_access_policy and return empty SQL.
+std::optional<std::string> CreateRowAccessPolicy(
+    const googlesql::ResolvedCreateRowAccessPolicyStmt& create, const Scope& scope);
+std::optional<std::string> DropRowAccessPolicy(
+    const googlesql::ResolvedDropRowAccessPolicyStmt& drop, const Scope& scope);
 std::optional<std::string> DropMaterializedView(
     const googlesql::ResolvedDropMaterializedViewStmt& drop, const Scope& scope);
 std::optional<std::string> DropSnapshotTable(const googlesql::ResolvedDropSnapshotTableStmt& drop,

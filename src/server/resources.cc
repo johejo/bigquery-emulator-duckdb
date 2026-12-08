@@ -23,6 +23,7 @@
 #include "src/references.h"
 #include "src/result_rows.h"
 #include "src/routine.h"
+#include "src/row_access_policy.h"
 #include "src/server/requests.h"
 #include "src/server/routes.h"
 #include "src/table_metadata.h"
@@ -174,6 +175,16 @@ json JobStatistics(const Job& job) {
   }
   if (query.ddl_target_routine.has_value()) {
     query_statistics["ddlTargetRoutine"] = RoutineReferenceJson(*query.ddl_target_routine);
+  }
+  if (const auto& policy = query.ddl_target_row_access_policy) {
+    query_statistics["ddlTargetRowAccessPolicy"] = TableReferenceJson(policy->first);
+    query_statistics["ddlTargetRowAccessPolicy"]["policyId"] = policy->second;
+  }
+  if (const auto& count = query.ddl_affected_row_access_policy_count) {
+    query_statistics["ddlAffectedRowAccessPolicyCount"] = std::to_string(*count);
+  }
+  if (query.row_level_security_applied) {
+    statistics["rowLevelSecurityStatistics"] = {{"rowLevelSecurityApplied", true}};
   }
   if (job.result.has_value() && job.result->affected_rows >= 0) {
     query_statistics["numDmlAffectedRows"] = std::to_string(job.result->affected_rows);
@@ -331,7 +342,7 @@ json DryRunQueryResponse(const Job& job) {
 
 }  // namespace
 
-json ErrorBody(const ApiError& error) {
+json ErrorBody(const ApiError& error, bool details) {
   json detail{{"message", error.what()}, {"domain", "global"}, {"reason", error.reason()}};
   // Request validation can identify the query parameter, unlike errors during execution.
   if (error.location() == "q") {
@@ -343,21 +354,16 @@ json ErrorBody(const ApiError& error) {
     status = "NOT_FOUND";
   } else if (error.http_status() == 409) {
     status = "ALREADY_EXISTS";
+  } else if (error.http_status() == 403) {
+    status = "PERMISSION_DENIED";
+  } else if (error.reason() == "failedPrecondition") {
+    status = "FAILED_PRECONDITION";
   }
-  return json{
-      {
-          "error",
-          {
-              {"code", error.http_status()},
-              {"message", error.what()},
-              {
-                  "errors",
-                  json::array({detail}),
-              },
-              {"status", status},
-          },
-      },
-  };
+  json body = {{"code", error.http_status()}, {"message", error.what()}, {"status", status}};
+  if (details) {
+    body["errors"] = json::array({detail});
+  }
+  return json{{"error", std::move(body)}};
 }
 
 json JobResource(const Job& job) {
@@ -649,6 +655,21 @@ json RoutineList(const std::vector<Routine>& routines, const RoutineListRequest&
   }
   if (!entries.empty()) {
     response["routines"] = std::move(entries);
+  }
+  return response;
+}
+
+json RowAccessPolicyList(const TableReference& table, std::vector<RowAccessPolicy> policies,
+                         const ListPage& page) {
+  std::ranges::sort(policies, {}, &RowAccessPolicy::policy_id);
+  json response = json::object();
+  json entries = json::array();
+  for (const RowAccessPolicy& policy :
+       ListPageItems(policies, page, &RowAccessPolicy::policy_id, response)) {
+    entries.push_back(RowAccessPolicyJson(table, policy));
+  }
+  if (!entries.empty()) {
+    response["rowAccessPolicies"] = std::move(entries);
   }
   return response;
 }

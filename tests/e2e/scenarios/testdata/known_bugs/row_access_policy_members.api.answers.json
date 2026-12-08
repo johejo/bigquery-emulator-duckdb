@@ -1,0 +1,31 @@
+{
+  "cases": {
+    "nonexistent_user_grantee": {
+      "project": "johejo-sandbox",
+      "run": "xaet53z5ojzyencj64bdnll7rj",
+      "steps": {
+        "setup": {},
+        "statement": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 400,
+                "errors": [
+                  {
+                    "domain": "global",
+                    "message": "Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on table johejo-sandbox:bqa_xaet53z5ojzyencj64bdnll7rj_nonexistent_user_grantee.t: User no-such-user-for-row-access-policies@example.com does not exist.",
+                    "reason": "invalid"
+                  }
+                ],
+                "message": "Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on table johejo-sandbox:bqa_xaet53z5ojzyencj64bdnll7rj_nonexistent_user_grantee.t: User no-such-user-for-row-access-policies@example.com does not exist.",
+                "status": "INVALID_ARGUMENT"
+              }
+            },
+            "status": 400
+          }
+        }
+      }
+    }
+  },
+  "version": 1
+}
