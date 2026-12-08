@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "cases": {
+    "rest_get_on_view": {
+      "project": "johejo-sandbox",
+      "run": "46a3ofd2gadgjaxkta5utjsyk2",
+      "steps": {
+        "before": {
+          "creationTime": "2026-12-08T09:56:19.887609Z"
+        },
+        "request": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 404,
+                "message": "Not found: Row access policy us on table johejo-sandbox:bqa_46a3ofd2gadgjaxkta5utjsyk2_rest_get_on_view.v",
+                "status": "NOT_FOUND"
+              }
+            },
+            "status": 404
+          }
+        },
+        "setup": {}
+      }
+    },
+    "rest_list_on_view": {
+      "project": "johejo-sandbox",
+      "run": "46a3ofd2gadgjaxkta5utjsyk2",
+      "steps": {
+        "before": {
+          "creationTime": "2026-12-08T09:56:14.797230Z"
+        },
+        "request": {
+          "body": {},
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "rest_update_creation_time": {
+      "project": "johejo-sandbox",
+      "run": "46a3ofd2gadgjaxkta5utjsyk2",
+      "steps": {
+        "before": {
+          "creationTime": "2026-12-08T09:56:09.484283Z"
+        },
+        "request": {
+          "body": {
+            "creationTime": "2026-12-08T09:56:10.701910Z",
+            "filterPredicate": "region = \"EU\"",
+            "lastModifiedTime": "2026-12-08T09:56:10.701910Z",
+            "rowAccessPolicyReference": {
+              "datasetId": "bqa_46a3ofd2gadgjaxkta5utjsyk2_rest_update_creation_time",
+              "policyId": "us",
+              "projectId": "johejo-sandbox",
+              "tableId": "t"
+            }
+          },
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "storage_read_with_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "46a3ofd2gadgjaxkta5utjsyk2",
+      "steps": {
+        "rows": {
+          "code": "OK",
+          "rowCount": "2"
+        },
+        "session": {
+          "code": "OK"
+        },
+        "setup": {}
+      }
+    },
+    "storage_read_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "46a3ofd2gadgjaxkta5utjsyk2",
+      "steps": {
+        "rows": {
+          "code": "OK",
+          "rowCount": "1"
+        },
+        "session": {
+          "code": "OK"
+        },
+        "setup": {}
+      }
+    }
+  }
+}

@@ -205,6 +205,8 @@ checked to exist, which BigQuery checks with IAM. DML, `tabledata.list`, `CREATE
 `CLONE` and `CREATE SNAPSHOT TABLE` require a `TRUE` filter that grants the session user access,
 as BigQuery's
 [TRUE filter](../third_party/bigquery_docs/using-row-level-security-with-features.md) does.
+The Storage Read API, which that page lists among them, returns the rows the policies grant
+without one, as BigQuery does.
 
 `CREATE ROW ACCESS POLICY` takes only tables the emulator stores, not external tables, and its
 filter cannot read other tables or use parameters or variables. Graph queries cannot read tables

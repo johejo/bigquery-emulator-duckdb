@@ -102,8 +102,10 @@ request bigquery.rowAccessPolicies.list | GET /bigquery/v2/projects/test/dataset
 request bigquery.rowAccessPolicies.list | GET /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies?pageSize=1
 request bigquery.rowAccessPolicies.get | GET /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/p
 request bigquery.rowAccessPolicies.insert | POST /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies {"rowAccessPolicyReference":{"projectId":"test","datasetId":"d","tableId":"rap","policyId":"api"},"filterPredicate":"id = 2","grantees":["allAuthenticatedUsers"]}
+request bigquery.rowAccessPolicies.insert | POST /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies {"rowAccessPolicyReference":{"projectId":"test","datasetId":"d","tableId":"rap","policyId":"sub"},"filterPredicate":"id IN (SELECT 1)","grantees":["allAuthenticatedUsers"]}
 request bigquery.rowAccessPolicies.update | PUT /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/q {"rowAccessPolicyReference":{"projectId":"test","datasetId":"d","tableId":"rap","policyId":"q"},"filterPredicate":"id = 2","grantees":["allAuthenticatedUsers"]}
 request bigquery.rowAccessPolicies.update | PUT /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/q {"rowAccessPolicyReference":{"projectId":"test","datasetId":"d","tableId":"rap","policyId":"q"},"filterPredicate":"id = 2"}
+request bigquery.rowAccessPolicies.update | PUT /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/q {"rowAccessPolicyReference":{"projectId":"test","datasetId":"d","tableId":"rap","policyId":"q"},"filterPredicate":"id IN (SELECT 1)","grantees":["allAuthenticatedUsers"]}
 request bigquery.tabledata.insertAll | POST /bigquery/v2/projects/test/datasets/d/tables/rap/insertAll {"rows": [{"json": {"id": 3}}]}
 request bigquery.rowAccessPolicies.delete | DELETE /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/q
 request bigquery.rowAccessPolicies.delete | DELETE /bigquery/v2/projects/test/datasets/d/tables/rap/rowAccessPolicies/p?force=true
