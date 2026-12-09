@@ -10,6 +10,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "absl/synchronization/mutex.h"
@@ -30,6 +31,7 @@
 #include "src/query_parameters.h"
 #include "src/references.h"
 #include "src/routine.h"
+#include "src/row_access_policy.h"
 #include "src/storage_snapshot.h"
 #include "src/system_variables.h"
 #include "src/table_metadata.h"
@@ -117,6 +119,12 @@ struct QueryJob {
   std::optional<TableReference> ddl_target_table = {};
   std::optional<DatasetReference> ddl_target_dataset = {};
   std::optional<RoutineReference> ddl_target_routine = {};
+  // The table and ID of the policy CREATE or DROP ROW ACCESS POLICY names, and the number of
+  // policies DROP ALL ROW ACCESS POLICIES drops.
+  std::optional<std::pair<TableReference, std::string>> ddl_target_row_access_policy = {};
+  std::optional<int64_t> ddl_affected_row_access_policy_count = {};
+  // Whether the query read a table with row access policies.
+  bool row_level_security_applied = false;
   // The warnings of a job that succeeds, such as of bad records its reads skip.
   std::vector<ApiError> warnings = {};
 };
@@ -241,6 +249,20 @@ class SqlRuntime {
   std::vector<InsertError> InsertTableData(TableReference table, const nlohmann::json& rows,
                                            bool skip_invalid_rows, bool ignore_unknown_values);
 
+  // rowAccessPolicies.list and get. Throws ApiError::NotFound for a missing table or policy.
+  std::vector<RowAccessPolicy> ListRowAccessPolicies(TableReference table);
+  RowAccessPolicy GetRowAccessPolicy(TableReference table, const std::string& policy_id);
+  // rowAccessPolicies.insert, or update when `update` is set, which requires the policy to exist
+  // and replaces its grantees, as CREATE [OR REPLACE] ROW ACCESS POLICY with `grantees` and
+  // `filter_predicate`.
+  RowAccessPolicy WriteRowAccessPolicy(TableReference table, const std::string& policy_id,
+                                       const std::string& filter_predicate,
+                                       const std::vector<std::string>& grantees, bool update);
+  // rowAccessPolicies.delete and batchDelete. Unless `force` is set, the last policy of the table
+  // cannot be deleted.
+  void DeleteRowAccessPolicies(TableReference table, const std::vector<std::string>& policy_ids,
+                               bool force);
+
  protected:
   // The time a read evaluates partition policies at, taken once its snapshot is open. A test
   // overrides it to commit a policy change between the two.
@@ -311,6 +333,10 @@ class SqlRuntime {
   // for any other statement.
   std::optional<std::vector<std::string>> AlterationStatements(
       const TranslatedStatement& translation, Backend* session = nullptr);
+  // The statements that apply CREATE or DROP ROW ACCESS POLICY to the policies the table's
+  // metadata records, which are none when IF NOT EXISTS or IF EXISTS leaves them as they are.
+  static std::vector<std::string> RowAccessPolicyStatements(Backend& backend,
+                                                            const RowAccessPolicyChange& change);
   // The metadata of the dataset the table or view that `translation` creates belongs to, as
   // `backend` sees it, or none for any other statement, a temporary table or a missing dataset.
   static DatasetMetadata CreatedInDataset(Backend& backend, const TranslatedStatement& translation);

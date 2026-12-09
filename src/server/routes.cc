@@ -86,8 +86,10 @@ std::string RoutePattern(std::string_view path) {
       }
       pattern += ':';
       pattern += segment;
-    } else if (segment.find_first_of("{}:") != std::string_view::npos) {
-      // Such as "{+datasetId}:undelete", which cpp-httplib's path parameters cannot match.
+    } else if (segment.find_first_of("{}") != std::string_view::npos || segment.starts_with(':')) {
+      // Such as "{+datasetId}:undelete", which cpp-httplib's path parameters cannot match. A
+      // literal segment such as "rowAccessPolicies:batchDelete" matches as it is: cpp-httplib
+      // takes only "/:" for a parameter.
       throw std::logic_error("Cannot route " + std::string(path));
     } else {
       pattern += segment;

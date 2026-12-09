@@ -48,6 +48,19 @@ inline constexpr auto kTableSnapshotsColumns = std::to_array<ViewColumn>({
 });
 absl::StatusOr<std::vector<Row>> TableSnapshotsRows(const ViewContext& context);
 
+// One row for each row access policy, without its grantees, as
+// third_party/bigquery_docs/information-schema-row-access-policies.md describes.
+inline constexpr auto kRowAccessPoliciesColumns = std::to_array<ViewColumn>({
+    {.name = "table_catalog", .type = FieldType::kString},
+    {.name = "table_schema", .type = FieldType::kString},
+    {.name = "table_name", .type = FieldType::kString},
+    {.name = "row_access_policy_name", .type = FieldType::kString},
+    {.name = "filter_predicate", .type = FieldType::kString},
+    {.name = "creation_time", .type = FieldType::kTimestamp},
+    {.name = "last_modified_time", .type = FieldType::kTimestamp},
+});
+absl::StatusOr<std::vector<Row>> RowAccessPoliciesRows(const ViewContext& context);
+
 inline constexpr auto kTableOptionsColumns = std::to_array<ViewColumn>({
     {.name = "table_catalog", .type = FieldType::kString},
     {.name = "table_schema", .type = FieldType::kString},

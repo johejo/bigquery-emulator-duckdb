@@ -193,6 +193,12 @@ constexpr std::array kViews = {
         .rows = info::TableOptionsRows,
     },
     ViewDefinition{
+        .name = "ROW_ACCESS_POLICIES",
+        .scope = ViewScope::kDatasetOrRegion,
+        .columns = info::kRowAccessPoliciesColumns,
+        .rows = info::RowAccessPoliciesRows,
+    },
+    ViewDefinition{
         .name = "TABLE_CONSTRAINTS",
         .scope = ViewScope::kDataset,
         .columns = info::kTableConstraintsColumns,

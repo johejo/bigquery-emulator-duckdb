@@ -413,6 +413,10 @@ TableInfo SqlRuntime::UpdateTable(TableReference table,
   if (metadata.has_value()) {
     TableMetadata updated = *metadata;
     updated.creation_time = info.metadata.creation_time;
+    // The request was read without the catalog lock; a policy created or dropped since must
+    // survive. Requests cannot change policies.
+    updated.row_access_policies = info.metadata.row_access_policies;
+    updated.had_row_access_policies = info.metadata.had_row_access_policies;
     // UNSPECIFIED leaves the stored default intact, but newly added fields above take no mode.
     if (rounding_mode_unspecified) {
       updated.default_rounding_mode = info.metadata.default_rounding_mode;

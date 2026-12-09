@@ -1,0 +1,317 @@
+version: 1
+# Expectations follow BigQuery's documentation of row-level security:
+# third_party/bigquery_docs/managing-row-level-security.md (combined policies,
+# SESSION_USER() filters and job statistics),
+# third_party/bigquery_docs/row-level-security-intro.md (a policy without
+# grantees, implicit deletion by CREATE OR REPLACE TABLE),
+# third_party/bigquery_docs/using-row-level-security-with-features.md (the TRUE
+# filter, DML and tabledata.list with it, renaming, views), and
+# third_party/bigquery_docs/reference/rest/v2/Job.md (statement types and DDL
+# targets). Grantees are allAuthenticatedUsers, which includes whoever runs the scenario.
+description: Rows that row access policies show, and what jobs report about them.
+vars:
+  dataset: e2e_${run}_${case}
+  table: '`${project}.${dataset}.t`'
+  fixture: >-
+    CREATE TABLE ${table} AS
+    SELECT * FROM UNNEST([
+      STRUCT(1 AS id, 'shoes' AS category, 'red' AS color, SESSION_USER() AS owner),
+      (2, 'cars', 'blue', 'someone-else@example.com'),
+      (3, 'cars', 'red', 'someone-else@example.com'),
+      (4, 'shoes', 'blue', 'someone-else@example.com')]);
+  check: SELECT ARRAY_AGG(id ORDER BY id) AS ids, COUNT(*) AS n FROM ${table}
+templates:
+  rows:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: check
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${check}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  statement:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: statement
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${statement}
+            useLegacySql: false
+            timeoutMs: 200000
+        bind:
+          job: /body/jobReference/jobId
+        observe:
+          error: /body/error
+      - name: job
+        rest:
+          method: GET
+          path: /bigquery/v2/projects/${project}/jobs/${job}?location=US
+        observe:
+          statementType: /body/statistics/query/statementType
+          ddlTargetTable: /body/statistics/query/ddlTargetTable
+          ddlTargetRowAccessPolicy: /body/statistics/query/ddlTargetRowAccessPolicy
+          ddlAffectedRowAccessPolicyCount: /body/statistics/query/ddlAffectedRowAccessPolicyCount
+          rowLevelSecurityStatistics: /body/statistics/rowLevelSecurityStatistics
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+cases:
+  - name: combined_policies
+    description: A user sees the rows of every policy that grants them access.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE ROW ACCESS POLICY blue_products ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (color = 'blue');
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}, {v: '2'}, {v: '4'}]}, {v: '3'}]
+  - name: and_filter
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY blue_shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes' AND color = 'blue');
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '4'}]}, {v: '1'}]
+  - name: no_grantees
+    description: A policy without grantees lets no one read the table.
+    template: rows
+    vars:
+      setup: CREATE ROW ACCESS POLICY nobody ON ${table} FILTER USING (TRUE);
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: []}, {v: '0'}]
+  - name: true_filter
+    description: The TRUE filter grants every row, whatever other policies filter.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE ROW ACCESS POLICY all_access ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (TRUE);
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}, {v: '2'}, {v: '3'}, {v: '4'}]}, {v: '4'}]
+  - name: session_user
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY mine ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (owner = SESSION_USER());
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}]}, {v: '1'}]
+  - name: replace_table
+    description: CREATE OR REPLACE TABLE drops the policies of the table it replaces.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE OR REPLACE TABLE ${table} AS SELECT * FROM ${table};
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}, {v: '4'}]}, {v: '2'}]
+  - name: rename_table
+    description: ALTER TABLE RENAME TO keeps the policies.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        ALTER TABLE ${table} RENAME TO renamed;
+      check: SELECT ARRAY_AGG(id ORDER BY id) AS ids, COUNT(*) AS n FROM `${project}.${dataset}.renamed`
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}, {v: '4'}]}, {v: '2'}]
+  - name: view
+    description: A view shows the rows its table's policies grant.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY blue_products ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (color = 'blue');
+        CREATE VIEW `${project}.${dataset}.v` AS SELECT id FROM ${table};
+      check: SELECT ARRAY_AGG(id ORDER BY id) AS ids, COUNT(*) AS n FROM `${project}.${dataset}.v`
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '2'}, {v: '4'}]}, {v: '2'}]
+  - name: dml_with_true_filter
+    description: DML on a table with policies runs for a user with TRUE filter access.
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY all_access ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (TRUE);
+        DELETE FROM ${table} WHERE color = 'red';
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '2'}, {v: '4'}]}, {v: '2'}]
+  - name: drop_all
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        DROP ALL ROW ACCESS POLICIES ON ${table};
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: [{v: '1'}, {v: '2'}, {v: '3'}, {v: '4'}]}, {v: '4'}]
+  - name: information_schema
+    template: rows
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE ROW ACCESS POLICY blue_products ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (color = 'blue');
+      check: >-
+        SELECT table_name, row_access_policy_name
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+        ORDER BY row_access_policy_name
+    expect:
+      setup: {}
+      check:
+        rows:
+          - f: [{v: t}, {v: blue_products}]
+          - f: [{v: t}, {v: shoes}]
+  - name: create_statistics
+    template: statement
+    vars:
+      setup: ''
+      statement: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes')
+    expect:
+      setup: {}
+      statement: {}
+      job:
+        statementType: CREATE_ROW_ACCESS_POLICY
+        ddlTargetRowAccessPolicy:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: shoes
+  - name: drop_statistics
+    template: statement
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE ROW ACCESS POLICY blue_products ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (color = 'blue');
+      statement: DROP ROW ACCESS POLICY shoes ON ${table}
+    expect:
+      setup: {}
+      statement: {}
+      job:
+        statementType: DROP_ROW_ACCESS_POLICY
+        ddlTargetRowAccessPolicy:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: shoes
+  - name: drop_all_statistics
+    template: statement
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+        CREATE ROW ACCESS POLICY blue_products ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (color = 'blue');
+      statement: DROP ALL ROW ACCESS POLICIES ON ${table}
+    expect:
+      setup: {}
+      statement: {}
+      job:
+        statementType: DROP_ROW_ACCESS_POLICY
+        ddlTargetTable:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+        ddlAffectedRowAccessPolicyCount: '2'
+  - name: query_statistics
+    template: statement
+    vars:
+      setup: >-
+        CREATE ROW ACCESS POLICY shoes ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (category = 'shoes');
+      statement: SELECT COUNT(*) FROM ${table}
+    expect:
+      setup: {}
+      statement: {}
+      job:
+        statementType: SELECT
+        rowLevelSecurityStatistics: {rowLevelSecurityApplied: true}

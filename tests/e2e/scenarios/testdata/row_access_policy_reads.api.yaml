@@ -1,0 +1,213 @@
+version: 1
+# Expectations are BigQuery's answers, recorded in the sidecar.
+# Grantees are allAuthenticatedUsers, which includes whoever runs the scenario.
+description: >-
+  Row access policies with the Storage Read API, policy updates and policy reads of views. The
+  documentation lists the Storage Read API among the operations that need a TRUE filter
+  (third_party/bigquery_docs/using-row-level-security-with-features.md), yet BigQuery answered
+  with the rows the policies grant without one.
+vars:
+  dataset: bqa_${run}_${case}
+  table: '`${project}.${dataset}.t`'
+  fixture: >-
+    CREATE TABLE ${table} AS
+    SELECT * FROM UNNEST([STRUCT(1 AS id, 'US' AS region), (2, 'EU')]);
+  shoes: >-
+    CREATE ROW ACCESS POLICY us ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (region = "US");
+  true_filter: >-
+    CREATE ROW ACCESS POLICY all_access ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (TRUE);
+  setup: ''
+templates:
+  storage_read:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: session
+        grpc:
+          method: google.cloud.bigquery.storage.v1.BigQueryRead/CreateReadSession
+          headers:
+            x-goog-request-params: read_session.table=projects/${project}/datasets/${dataset}/tables/t
+          requests:
+            - parent: projects/${project}
+              readSession:
+                table: projects/${project}/datasets/${dataset}/tables/t
+                dataFormat: AVRO
+              maxStreamCount: 1
+        bind:
+          stream: /messages/0/streams/0/name
+        observe:
+          code: /code
+          error: /error
+      - name: rows
+        grpc:
+          method: google.cloud.bigquery.storage.v1.BigQueryRead/ReadRows
+          headers:
+            x-goog-request-params: read_stream=${stream}
+          requests:
+            - readStream: ${stream}
+        observe:
+          code: /code
+          error: /error
+          rowCount: /messages/0/rowCount
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  rest:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: ${method}
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        observe:
+          status: /status
+          error: /body/error
+          body: /body
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  update:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: ${method}
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        bind:
+          modified: /body/lastModifiedTime
+        observe:
+          status: /status
+          creationTime: /body/creationTime
+          filterPredicate: /body/filterPredicate
+          grantees: /body/grantees
+          reference: /body/rowAccessPolicyReference
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+cases:
+  - name: storage_read_without_true_filter
+    description: A read session returns only the rows the policy grants.
+    template: storage_read
+    vars:
+      setup: ${shoes}
+    expect:
+      setup: {}
+      session: {code: OK}
+      rows: {code: OK, rowCount: '1'}
+  - name: storage_read_with_true_filter
+    template: storage_read
+    vars:
+      setup: ${shoes} ${true_filter}
+    expect:
+      setup: {}
+      session: {code: OK}
+      rows: {code: OK, rowCount: '2'}
+  - name: rest_update_creation_time
+    description: >-
+      Update gives the policy a new creation time, its last modified time, and returns no grantees,
+      which are input only.
+    template: update
+    vars:
+      setup: ${shoes}
+      method: PUT
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/us
+      body:
+        rowAccessPolicyReference:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: us
+        filterPredicate: region = "EU"
+        grantees: [allAuthenticatedUsers]
+    expect:
+      setup: {}
+      request:
+        status: 200
+        creationTime: ${modified}
+        filterPredicate: region = "EU"
+        reference: {projectId: '${project}', datasetId: '${dataset}', tableId: t, policyId: us}
+  - name: rest_list_on_view
+    description: rowAccessPolicies.list of a view lists none, though insert rejects a view.
+    template: rest
+    vars:
+      setup: CREATE VIEW `${project}.${dataset}.v` AS SELECT * FROM ${table}; ${shoes}
+      method: GET
+      resource: datasets/${dataset}/tables/v/rowAccessPolicies
+      body: null
+    expect:
+      setup: {}
+      request: {status: 200, body: {}}
+  - name: rest_get_on_view
+    template: rest
+    vars:
+      setup: CREATE VIEW `${project}.${dataset}.v` AS SELECT * FROM ${table}; ${shoes}
+      method: GET
+      resource: datasets/${dataset}/tables/v/rowAccessPolicies/us
+      body: null
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 404
+          body:
+            error:
+              code: 404
+              message: 'Not found: Row access policy us on table ${project}:${dataset}.v'
+              status: NOT_FOUND

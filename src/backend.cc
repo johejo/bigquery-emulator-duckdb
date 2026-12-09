@@ -215,12 +215,13 @@ struct Backend::Database {
   std::unique_ptr<duckdb::DuckDB> instance;
   absl::Mutex ddl_mutex;
   TimestampPrecision timestamp_precision;
+  std::optional<std::string> session_user;
   Database(const std::optional<std::string>& session_user,
            const functions_duckdb::ObjectStorage& storage,
            const googlesql_geography::Options& geography,
            const functions_duckdb::Options& functions, const BackendInitializer& initialize,
            const DatabaseInitializer& initialize_database)
-      : timestamp_precision(functions.timestamp_precision) {
+      : timestamp_precision(functions.timestamp_precision), session_user(session_user) {
     if (session_user && session_user->empty()) {
       throw std::invalid_argument("session_user must not be empty");
     }
@@ -308,6 +309,8 @@ Backend::Backend(const std::optional<std::string>& session_user,
 
 Backend::Backend(std::shared_ptr<Database> database)
     : db_(std::move(database)), session_(std::make_unique<Session>(*db_)) {}
+
+const std::optional<std::string>& Backend::SessionUser() const { return db_->session_user; }
 
 std::unique_ptr<Backend> Backend::NewSession() {
   return std::unique_ptr<Backend>(new Backend(db_));

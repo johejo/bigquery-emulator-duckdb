@@ -25,6 +25,7 @@
 #include "src/partition_policy_read.h"
 #include "src/references.h"
 #include "src/routine.h"
+#include "src/row_access_policy.h"
 #include "src/statement_resources.h"
 #include "src/table_comments.h"
 #include "src/table_history.h"
@@ -128,6 +129,29 @@ class DuckDbTableSource : public TableSource {
   std::optional<TableRead> ReadQuery(const TableReference& table) override {
     const auto comment = RelationComment(backend_, RelationType::kTable, table);
     const auto metadata = comment ? CommentMetadata(*comment) : TableMetadata{};
+    if (metadata.row_access_policies.empty()) {
+      return StoredReadQuery(table, metadata);
+    }
+    // Only native tables have row access policies, so the stored read is a query.
+    const RowAccessRead read =
+        ReadWithPolicies(metadata.row_access_policies, backend_.SessionUser());
+    auto stored = StoredReadQuery(table, metadata);
+    if (!read.filter) {
+      return stored;
+    }
+    const std::string rows =
+        stored ? "(" + std::get<std::string>(*stored) + ")" : QualifiedName(table);
+    return TableRead("SELECT * FROM " + rows + " AS _bq_row_access WHERE " + *read.filter);
+  }
+
+  std::optional<TableRead> UnfilteredReadQuery(const TableReference& table) override {
+    const auto comment = RelationComment(backend_, RelationType::kTable, table);
+    return StoredReadQuery(table, comment ? CommentMetadata(*comment) : TableMetadata{});
+  }
+
+  // The read of `table`'s rows without its row access policies.
+  std::optional<TableRead> StoredReadQuery(const TableReference& table,
+                                           const TableMetadata& metadata) {
     RequirePolicySnapshot(table, metadata);
     if (metadata.external_data) {
       if (!external_) {
@@ -146,6 +170,19 @@ class DuckDbTableSource : public TableSource {
     }
     const auto query = TableReadQuery(backend_, table);
     return query ? std::optional<TableRead>(*query) : std::nullopt;
+  }
+
+  bool HasRowAccessPolicies(const TableReference& table) override {
+    const auto comment = RelationComment(backend_, RelationType::kTable, table);
+    return comment && !CommentMetadata(*comment).row_access_policies.empty();
+  }
+
+  bool HasTrueFilterAccess(const TableReference& table) override {
+    const auto comment = RelationComment(backend_, RelationType::kTable, table);
+    const auto metadata = comment ? CommentMetadata(*comment) : TableMetadata{};
+    return metadata.row_access_policies.empty() ||
+           bigquery_emulator_duckdb::HasTrueFilterAccess(metadata.row_access_policies,
+                                                         backend_.SessionUser());
   }
 
   std::optional<std::string> DmlTargetFilter(const TableReference& table,
@@ -172,7 +209,12 @@ class DuckDbTableSource : public TableSource {
   }
 
   TableWriteRestriction WriteRestriction(const TableReference& table) override {
-    return TableWriteRestrictionOf(backend_, table);
+    const TableWriteRestriction restriction = TableWriteRestrictionOf(backend_, table);
+    if (restriction != TableWriteRestriction::kNone) {
+      return restriction;
+    }
+    return HasTrueFilterAccess(table) ? TableWriteRestriction::kNone
+                                      : TableWriteRestriction::kRowAccessPolicy;
   }
 
   std::optional<int64_t> UpsertApplyWatermark(const TableReference& table) override {
@@ -196,6 +238,13 @@ class DuckDbTableSource : public TableSource {
     const auto metadata = CommentMetadata(*comment);
     if (metadata.external_data) {
       return absl::UnimplementedError("FOR SYSTEM_TIME AS OF an external table");
+    }
+    // Only principals with bigquery.rowAccessPolicies.overrideTimeTravelRestrictions, which the
+    // emulator does not model, read the history of a table that has or had row access policies.
+    if (metadata.had_row_access_policies) {
+      throw ApiError::AccessDenied("Access Denied: BigQuery BigQuery: Time travel on table " +
+                                   table.table_id + "@" + std::to_string(time / 1000) +
+                                   " is forbidden as it has (or has had) row access policies.");
     }
     RequirePolicySnapshot(table, metadata);
     if (partition_cutoff_micros_.has_value() && UsesPartitionPolicy(table, metadata)) {

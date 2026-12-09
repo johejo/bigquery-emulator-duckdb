@@ -26,7 +26,7 @@ emulator rejected.
 | [models](#models) | 0 | 0 | 4 |
 | [projects](#projects) | 2 | 0 | 0 |
 | [routines](#routines) | 3 | 2 | 3 |
-| [rowAccessPolicies](#rowaccesspolicies) | 0 | 0 | 8 |
+| [rowAccessPolicies](#rowaccesspolicies) | 4 | 2 | 2 |
 | [tabledata](#tabledata) | 1 | 1 | 0 |
 | [tables](#tables) | 4 | 2 | 3 |
 
@@ -87,14 +87,14 @@ emulator rejected.
 
 | Method | HTTP request | Status | Notes |
 | --- | --- | --- | --- |
-| [`rowAccessPolicies.batchDelete`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/batchDelete.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies:batchDelete` | Unsupported |  |
-| [`rowAccessPolicies.delete`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/delete.md) | `DELETE projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Unsupported |  |
-| [`rowAccessPolicies.get`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/get.md) | `GET projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Unsupported |  |
+| [`rowAccessPolicies.batchDelete`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/batchDelete.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies:batchDelete` | Supported |  |
+| [`rowAccessPolicies.delete`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/delete.md) | `DELETE projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Supported |  |
+| [`rowAccessPolicies.get`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/get.md) | `GET projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Supported |  |
 | [`rowAccessPolicies.getIamPolicy`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/getIamPolicy.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}:getIamPolicy` | Unsupported |  |
-| [`rowAccessPolicies.insert`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/insert.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies` | Unsupported |  |
-| [`rowAccessPolicies.list`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/list.md) | `GET projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies` | Unsupported |  |
+| [`rowAccessPolicies.insert`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/insert.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies` | Partial | See [Row access policies](compatibility.md#row-access-policies). Unsupported: row access policies with subqueries. |
+| [`rowAccessPolicies.list`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/list.md) | `GET projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies` | Supported |  |
 | [`rowAccessPolicies.testIamPermissions`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/testIamPermissions.md) | `POST projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}:testIamPermissions` | Unsupported |  |
-| [`rowAccessPolicies.update`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/update.md) | `PUT projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Unsupported |  |
+| [`rowAccessPolicies.update`](../third_party/bigquery_docs/reference/rest/v2/rowAccessPolicies/update.md) | `PUT projects/{projectsId}/datasets/{datasetsId}/tables/{tablesId}/rowAccessPolicies/{rowAccessPoliciesId}` | Partial | Unsupported: row access policies with subqueries. |
 
 ## tabledata
 

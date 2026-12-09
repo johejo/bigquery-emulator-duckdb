@@ -46,6 +46,10 @@ class BigQueryTable : public googlesql::SimpleTable {
   // The columns of the table's primary key, which graph element tables without a KEY clause take.
   [[nodiscard]] std::optional<std::vector<int>> PrimaryKey() const override;
   [[nodiscard]] std::optional<TableRead> ReadQuery() const;
+  // ReadQuery without row access policies, for a view's definition.
+  [[nodiscard]] std::optional<TableRead> UnfilteredReadQuery() const;
+  [[nodiscard]] bool HasRowAccessPolicies() const;
+  [[nodiscard]] bool HasTrueFilterAccess() const;
   [[nodiscard]] std::optional<std::string> DmlTargetFilter(const std::string& alias) const;
   [[nodiscard]] TableWriteRestriction WriteRestriction() const;
   [[nodiscard]] std::optional<int64_t> UpsertApplyWatermark() const;

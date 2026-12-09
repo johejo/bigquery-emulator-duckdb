@@ -65,6 +65,7 @@
 #include "src/statement_resources.h"
 #include "src/storage_snapshot.h"
 #include "src/table_comments.h"
+#include "src/table_metadata.h"
 #include "src/table_source.h"
 #include "src/timestamp_precision.h"
 #include "src/translated_statement.h"
@@ -74,6 +75,28 @@
 
 namespace bigquery_emulator_duckdb {
 namespace {
+
+// `translation` with its table still denying time travel, when it replaces a table that has or
+// had row access policies, as BigQuery answers; nothing when that changes nothing.
+std::optional<TranslatedStatement> KeepPolicyHistory(Backend& backend,
+                                                     const TranslatedStatement& translation) {
+  if (!translation.replaces || !translation.table.has_value() || translation.table->temporary) {
+    return std::nullopt;
+  }
+  const auto comment = RelationComment(backend, RelationType::kTable, translation.table->table);
+  if (!comment.has_value()) {
+    return std::nullopt;
+  }
+  const TableMetadata replaced = CommentMetadata(*comment);
+  if (!replaced.had_row_access_policies && replaced.row_access_policies.empty()) {
+    return std::nullopt;
+  }
+  TranslatedStatement kept = translation;
+  if (kept.table.has_value()) {
+    kept.table->metadata.had_row_access_policies = true;
+  }
+  return kept;
+}
 
 void RoutineError(const TranslatedStatement& translation, const BackendError& error) {
   const std::optional<RoutineReference>& routine = translation.ddl_target_routine;
@@ -1005,6 +1028,12 @@ QueryResult SqlRuntime::ExecuteQuery(QueryRequest request, QueryJob& query, JobL
   query.ddl_target_table = translation.ddl_target_table;
   query.ddl_target_dataset = translation.ddl_target_dataset;
   query.ddl_target_routine = translation.ddl_target_routine;
+  if (const auto& change = translation.row_access_policy;
+      change && change->kind != RowAccessPolicyChange::Kind::kDropAll) {
+    query.ddl_target_row_access_policy = std::pair(change->table, change->policy.policy_id);
+  }
+  query.ddl_affected_row_access_policy_count = translation.affected_row_access_policies;
+  query.row_level_security_applied = translation.row_level_security_applied;
   if (translation.resources) {
     query.warnings = translation.resources->warnings();
   }
@@ -1204,8 +1233,11 @@ QueryResult SqlRuntime::RunStatement(const TranslatedStatement& translation,
       backend.ExecuteDdl(statements->front(), {statements->begin() + 1, statements->end()}, "",
                          setup);
     }
-  } else if (std::optional<DdlWrite> write =
-                 MetadataWrite(translation, CreatedInDataset(backend, translation),
+  } else if (const std::optional<TranslatedStatement> history =
+                 KeepPolicyHistory(backend, translation);
+             std::optional<DdlWrite> write =
+                 MetadataWrite(history.has_value() ? *history : translation,
+                               CreatedInDataset(backend, translation),
                                translation.dataset.has_value() ? location->Resolve()
                                                                : std::string(kDefaultLocation))) {
     if (translation.table.has_value()) {

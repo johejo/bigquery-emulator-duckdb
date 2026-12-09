@@ -30,6 +30,7 @@
 #include "src/hive_partitioning.h"
 #include "src/partitioning.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/statement_resources.h"
 #include "src/table_metadata.h"
 #include "src/table_path.h"
@@ -646,8 +647,16 @@ std::optional<TableDescription> SourceDescription(const googlesql::Table* table,
       description->metadata.time_partitioning->expiration_ms) {
     return Unsupported(scope, std::string(statement) + " with partition expiration");
   }
+  // BigQuery's answers: LIKE, COPY, CLONE and CREATE SNAPSHOT TABLE give the new table the
+  // source's row access policies, and all but LIKE require TRUE filter access to the source.
+  if (description && !description->metadata.row_access_policies.empty() &&
+      statement != "CREATE TABLE LIKE" && !source->HasTrueFilterAccess()) {
+    throw NoFullAccessError(source->reference());
+  }
   if (description) {
     description->metadata.clone.reset();
+    description->metadata.had_row_access_policies =
+        !description->metadata.row_access_policies.empty();
   }
   return description;
 }
@@ -1230,6 +1239,10 @@ std::optional<std::string> CreateTableAsSelect(
   std::optional<TableDescription> description;
   if (like) {
     description = LikeDescription(create, scope);
+    // The policies' columns need not be among the query's.
+    if (description && !description->metadata.row_access_policies.empty()) {
+      return Unsupported(scope, "CREATE TABLE LIKE AS SELECT of a table with row access policies");
+    }
   } else {
     auto metadata = OptionsMetadata(create.option_list(), DdlOptionContext::kCreateTable, scope);
     if (metadata && DefaultCollation(create.collation_name(), scope, metadata->default_collation) &&

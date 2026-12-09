@@ -1,0 +1,987 @@
+version: 1
+# Expectations are BigQuery's answers, recorded in the sidecar, except for
+# time_travel_after_drop_all, time_travel_with_policies, create_table_copy_without_true_filter
+# and tabledata_list_without_true_filter, whose 403 responses collection reports as operational
+# failures. Their expectations are from the collection runs' logs:
+#   Access Denied: BigQuery BigQuery: Time travel on table t@1796465941435 is forbidden as it
+#   has (or has had) row access policies.
+#   Access Denied: Table PROJECT:DATASET.t: User does not have full access for table
+#   PROJECT:DATASET.t due to row access policies.
+# Grantees are allAuthenticatedUsers, which includes whoever runs the scenario.
+description: Row access policy errors, REST resources and how other operations treat them.
+vars:
+  dataset: bqa_${run}_${case}
+  table: '`${project}.${dataset}.t`'
+  fixture: >-
+    CREATE TABLE ${table} AS
+    SELECT * FROM UNNEST([
+      STRUCT(1 AS id, 'US' AS region, JSON '{"a": 1}' AS payload),
+      (2, 'EU', JSON '{"a": 2}')]);
+  shoes: >-
+    CREATE ROW ACCESS POLICY us ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (region = "US");
+  true_filter: >-
+    CREATE ROW ACCESS POLICY all_access ON ${table} GRANT TO ('allAuthenticatedUsers')
+    FILTER USING (TRUE);
+  setup: ''
+  followup: SELECT ARRAY_AGG(id ORDER BY id) AS ids FROM ${table}
+  copies: >-
+    SELECT table_name, row_access_policy_name
+    FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    ORDER BY table_name
+  no_full_access: >-
+    Access Denied: Table ${project}:${dataset}.t: User does not have full access for table
+    ${project}:${dataset}.t due to row access policies.
+  no_full_access_query: >-
+    User does not have full access for table '${project}.${dataset}.t' due to row access
+    policies.
+  last_policy: >-
+    Dropping the last row access policy would make the table accessible to all users who have
+    access to the table. If this is intended, please set force to true.
+templates:
+  statement:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: statement
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${statement}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          status: /status
+          error: /body/error
+          rows: /body/rows
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  rest:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: ${method}
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        observe:
+          status: /status
+          error: /body/error
+          policyId: /body/rowAccessPolicyReference/policyId
+          filterPredicate: /body/filterPredicate
+          first: /body/rowAccessPolicies/0/rowAccessPolicyReference/policyId
+          second: /body/rowAccessPolicies/1/rowAccessPolicyReference/policyId
+          rows: /body/rows
+          totalRows: /body/totalRows
+      - name: list
+        rest:
+          method: GET
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}/tables/t/rowAccessPolicies
+        observe:
+          first: /body/rowAccessPolicies/0/rowAccessPolicyReference/policyId
+          firstFilter: /body/rowAccessPolicies/0/filterPredicate
+          second: /body/rowAccessPolicies/1/rowAccessPolicyReference/policyId
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  # A request whose whole body is the answer, such as an empty list or a deletion.
+  rest_body:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: ${method}
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        observe:
+          response: ''
+      - name: followup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${followup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+          rows: /body/rows
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+  # A request whose error message depends on more than the case's names.
+  rest_code:
+    steps:
+      - name: create_dataset
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/datasets
+          body:
+            datasetReference: {datasetId: '${dataset}'}
+            location: US
+      - name: setup
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/queries
+          body:
+            query: ${fixture} ${setup}
+            useLegacySql: false
+            timeoutMs: 200000
+        observe:
+          error: /body/error
+      - name: request
+        rest:
+          method: POST
+          path: /bigquery/v2/projects/${project}/${resource}
+          body: ${body}
+        expectFailure: true
+        observe:
+          status: /status
+          code: /body/error/code
+          errorStatus: /body/error/status
+          reason: /body/error/errors/0/reason
+    cleanup:
+      - name: delete_dataset
+        rest:
+          method: DELETE
+          path: /bigquery/v2/projects/${project}/datasets/${dataset}?deleteContents=true
+cases:
+  # DDL errors.
+  - name: create_duplicate
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: ${shoes}
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 409
+          body:
+            error:
+              code: 409
+              message: 'Already Exists: RowAccessPolicy us on table ${project}:${dataset}.t'
+              errors:
+                - domain: global
+                  message: 'Already Exists: RowAccessPolicy us on table ${project}:${dataset}.t'
+                  reason: duplicate
+              status: ALREADY_EXISTS
+  - name: create_if_not_exists
+    description: IF NOT EXISTS keeps the existing filter.
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: >-
+        CREATE ROW ACCESS POLICY IF NOT EXISTS us ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (region = "EU")
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  - name: create_or_replace_times
+    description: CREATE OR REPLACE gives the policy a new creation time.
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: >-
+        CREATE OR REPLACE ROW ACCESS POLICY us ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (region = "EU")
+      followup: >-
+        SELECT row_access_policy_name, filter_predicate, creation_time = last_modified_time
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: us}, {v: region = "EU"}, {v: 'true'}]}]
+  - name: drop_last_policy
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: DROP ROW ACCESS POLICY us ON ${table}
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Dropping the last row access policy would make the table accessible to all users who
+                have access to the table. If this is intended, please use a DROP ALL statement
+                instead.
+              errors:
+                - domain: global
+                  message: >-
+                    Dropping the last row access policy would make the table accessible to all users
+                    who have access to the table. If this is intended, please use a DROP ALL
+                    statement instead.
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  - name: drop_missing
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: DROP ROW ACCESS POLICY missing ON ${table}
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 404
+          body:
+            error:
+              code: 404
+              message: 'Not found: Row access policy missing on table ${project}:${dataset}.t'
+              errors:
+                - domain: global
+                  message: 'Not found: Row access policy missing on table ${project}:${dataset}.t'
+                  reason: notFound
+              status: NOT_FOUND
+  - name: drop_if_exists_missing
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: DROP ROW ACCESS POLICY IF EXISTS missing ON ${table}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  - name: drop_all_without_policies
+    template: statement
+    vars:
+      statement: DROP ALL ROW ACCESS POLICIES ON ${table}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: missing_table
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON `${project}.${dataset}.missing`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 404
+          body:
+            error:
+              code: 404
+              message: 'Not found: Table ${project}:${dataset}.missing was not found in location US'
+              errors:
+                - domain: global
+                  message: 'Not found: Table ${project}:${dataset}.missing was not found in location US'
+                  reason: notFound
+              status: NOT_FOUND
+  - name: on_view
+    template: statement
+    vars:
+      setup: CREATE VIEW `${project}.${dataset}.v` AS SELECT id, region FROM ${table};
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON `${project}.${dataset}.v`
+        GRANT TO ('allAuthenticatedUsers') FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Row access policies are only supported on BigQuery tables, BigLake external tables,
+                and BigQuery tables for Apache Iceberg
+              errors:
+                - domain: global
+                  message: >-
+                    Row access policies are only supported on BigQuery tables, BigLake external
+                    tables, and BigQuery tables for Apache Iceberg
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  - name: json_column
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (INT64(payload.a) = 1)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: JSON fields in FILTER USING expression are not supported
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: JSON fields in FILTER USING expression are not supported
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  - name: udf
+    template: statement
+    vars:
+      setup: CREATE FUNCTION `${project}.${dataset}.f`(x STRING) AS (x = 'US');
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (`${project}.${dataset}.f`(region))
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Referencing functions/procedures within a standard SQL row access policy is
+                unsupported. Found: "${project}.${dataset}.f"
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: >-
+                    Referencing functions/procedures within a standard SQL row access policy is
+                    unsupported. Found: "${project}.${dataset}.f"
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  - name: invalid_name
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY `1p` ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: Invalid row access policy ID "1p".
+              errors:
+                - domain: global
+                  message: Invalid row access policy ID "1p".
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  - name: bare_email_grantee
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON ${table} GRANT TO ('someone@example.com')
+        FILTER USING (TRUE)
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: >-
+                Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on
+                table ${project}:${dataset}.t: The member someone@example.com is of an unknown type.
+                Please set a valid type prefix for the member.
+              errors:
+                - domain: global
+                  message: >-
+                    Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on
+                    table ${project}:${dataset}.t: The member someone@example.com is of an unknown
+                    type. Please set a valid type prefix for the member.
+                  reason: invalid
+              status: INVALID_ARGUMENT
+  - name: drop_referenced_column
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: ALTER TABLE ${table} DROP COLUMN region
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: Column `region` cannot be dropped because it is used in a row access policy.
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: Column `region` cannot be dropped because it is used in a row access policy.
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  # DML, sampling and time travel on a table with policies.
+  - name: delete_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: DELETE FROM ${table} WHERE TRUE
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: ${no_full_access_query}
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: ${no_full_access_query}
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  - name: insert_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: INSERT INTO ${table} (id, region) VALUES (3, 'EU')
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: ${no_full_access_query}
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: ${no_full_access_query}
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  - name: truncate_without_true_filter
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: TRUNCATE TABLE ${table}
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 400
+          body:
+            error:
+              code: 400
+              message: ${no_full_access_query}
+              errors:
+                - domain: global
+                  location: q
+                  locationType: parameter
+                  message: ${no_full_access_query}
+                  reason: invalidQuery
+              status: INVALID_ARGUMENT
+  - name: truncate_with_true_filter
+    description: TRUNCATE TABLE keeps the policies.
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: TRUNCATE TABLE ${table}
+      followup: >-
+        SELECT row_access_policy_name
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: all_access}]}]
+  - name: tablesample
+    description: TABLESAMPLE samples the rows the policies show.
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: SELECT COUNT(*) FROM ${table} TABLESAMPLE SYSTEM (100 PERCENT)
+    expect:
+      setup: {}
+      statement:
+        status: 200
+        rows: [{f: [{v: '1'}]}]
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  - name: time_travel_after_drop_all
+    description: >-
+      Time travel is denied on a table that has had policies. The message, in the header, names
+      the time read.
+    template: rest_code
+    vars:
+      setup: ${shoes} DROP ALL ROW ACCESS POLICIES ON ${table};
+      resource: queries
+      body:
+        query: SELECT COUNT(*) FROM ${table} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+        useLegacySql: false
+        timeoutMs: 200000
+    expect:
+      setup: {}
+      request: {status: 403, code: 403, errorStatus: PERMISSION_DENIED, reason: accessDenied}
+  - name: time_travel_with_policies
+    description: See time_travel_after_drop_all.
+    template: rest_code
+    vars:
+      setup: ${shoes}
+      resource: queries
+      body:
+        query: SELECT COUNT(*) FROM ${table} FOR SYSTEM_TIME AS OF CURRENT_TIMESTAMP()
+        useLegacySql: false
+        timeoutMs: 200000
+    expect:
+      setup: {}
+      request: {status: 403, code: 403, errorStatus: PERMISSION_DENIED, reason: accessDenied}
+  - name: query_destination_append
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: INSERT INTO ${table} (id, region) SELECT 3, 'EU'
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}, {v: '3'}]}]}]
+  # Copies, which take the source's policies.
+  - name: create_table_copy
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: CREATE TABLE `${project}.${dataset}.copied` COPY ${table}
+      followup: ${copies}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - f: [{v: copied}, {v: all_access}]
+          - f: [{v: t}, {v: all_access}]
+  - name: create_table_copy_without_true_filter
+    description: See the header.
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: CREATE TABLE `${project}.${dataset}.copied` COPY ${table}
+    expect:
+      setup: {}
+      statement:
+        error:
+          status: 403
+          body:
+            error:
+              code: 403
+              message: ${no_full_access}
+              errors:
+                - domain: global
+                  message: ${no_full_access}
+                  reason: accessDenied
+              status: PERMISSION_DENIED
+  - name: create_table_like
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: CREATE TABLE `${project}.${dataset}.liked` LIKE ${table}
+      followup: ${copies}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - f: [{v: liked}, {v: all_access}]
+          - f: [{v: t}, {v: all_access}]
+  - name: create_table_clone
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: CREATE TABLE `${project}.${dataset}.cloned` CLONE ${table}
+      followup: ${copies}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - f: [{v: cloned}, {v: all_access}]
+          - f: [{v: t}, {v: all_access}]
+  - name: create_snapshot
+    template: statement
+    vars:
+      setup: ${true_filter}
+      statement: CREATE SNAPSHOT TABLE `${project}.${dataset}.saved` CLONE ${table}
+      followup: ${copies}
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - f: [{v: saved}, {v: all_access}]
+          - f: [{v: t}, {v: all_access}]
+  - name: filter_predicate_text
+    description: DDL reports its filter as GoogleSQL's unparser prints it.
+    template: statement
+    vars:
+      statement: >-
+        CREATE ROW ACCESS POLICY p ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (region="US" AND id IN (1,2) OR SESSION_USER() = 'x')
+      followup: >-
+        SELECT filter_predicate,
+          EXTRACT(MICROSECOND FROM creation_time) IS NOT NULL AS has_time
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    expect:
+      setup: {}
+      statement: {status: 200}
+      followup:
+        rows:
+          - f: [{v: 'region = "US" AND id IN (1, 2) OR SESSION_USER() = ''x'''}, {v: 'true'}]
+  # REST.
+  - name: rest_get
+    template: rest
+    vars:
+      setup: ${shoes}
+      method: GET
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/us
+      body: null
+    expect:
+      setup: {}
+      request: {status: 200, policyId: us, filterPredicate: region = "US"}
+      list: {first: us, firstFilter: region = "US"}
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  - name: rest_get_missing
+    description: rowAccessPolicies errors have no errors array.
+    template: rest
+    vars:
+      setup: ${shoes}
+      method: GET
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/missing
+      body: null
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 404
+          body:
+            error:
+              code: 404
+              message: 'Not found: Row access policy missing on table ${project}:${dataset}.t'
+              status: NOT_FOUND
+  - name: rest_list_empty
+    template: rest_body
+    vars:
+      method: GET
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies
+      body: null
+    expect:
+      setup: {}
+      request:
+        response: {status: 200, body: {}}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: rest_list_page
+    description: The list is ordered by policy ID, which is also the newest first here.
+    template: rest
+    vars:
+      setup: >-
+        ${shoes}
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      method: GET
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies?pageSize=1
+      body: null
+    expect:
+      setup: {}
+      request: {status: 200, first: a}
+      list: {first: a, firstFilter: id = 2, second: us}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: rest_insert
+    description: The API keeps the filter's text as given.
+    template: rest
+    vars:
+      method: POST
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies
+      body:
+        rowAccessPolicyReference:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: inserted
+        filterPredicate: region="EU"
+        grantees: [allAuthenticatedUsers]
+    expect:
+      setup: {}
+      request: {status: 200, policyId: inserted, filterPredicate: region="EU"}
+      list: {first: inserted, firstFilter: region="EU"}
+      followup:
+        rows: [{f: [{v: [{v: '2'}]}]}]
+  - name: rest_insert_without_filter
+    description: >-
+      BigQuery answered with a syntax error at a column of the DDL it writes, "Syntax error:
+      Unexpected ")" at [1:164]", which depends on the names in it.
+    template: rest_code
+    vars:
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies
+      body:
+        rowAccessPolicyReference:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: inserted
+        grantees: [allAuthenticatedUsers]
+    expect:
+      setup: {}
+      request: {status: 400, code: 400, errorStatus: INVALID_ARGUMENT}
+  - name: rest_update
+    description: Update replaces the grantees, with none when it leaves them out.
+    template: rest
+    vars:
+      setup: ${shoes}
+      method: PUT
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/us
+      body:
+        rowAccessPolicyReference:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: us
+        filterPredicate: region = "EU"
+    expect:
+      setup: {}
+      request: {status: 200, policyId: us, filterPredicate: region = "EU"}
+      list: {first: us, firstFilter: region = "EU"}
+      followup:
+        rows: [{f: [{v: []}]}]
+  - name: rest_delete_last
+    template: rest
+    vars:
+      setup: ${shoes}
+      method: DELETE
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/us
+      body: null
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 400
+          body:
+            error: {code: 400, message: '${last_policy}', status: FAILED_PRECONDITION}
+  - name: rest_delete_last_force
+    template: rest_body
+    vars:
+      setup: ${shoes}
+      method: DELETE
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies/us?force=true
+      body: null
+    expect:
+      setup: {}
+      request:
+        response: {status: 200, body: {}}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: rest_batch_delete
+    template: rest
+    vars:
+      setup: >-
+        ${shoes}
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      method: POST
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [us, a]
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 400
+          body:
+            error: {code: 400, message: '${last_policy}', status: FAILED_PRECONDITION}
+  - name: rest_batch_delete_force
+    template: rest_body
+    vars:
+      setup: >-
+        ${shoes}
+        CREATE ROW ACCESS POLICY a ON ${table} GRANT TO ('allAuthenticatedUsers')
+        FILTER USING (id = 2);
+      method: POST
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies:batchDelete
+      body:
+        policyIds: [us, a]
+        force: true
+    expect:
+      setup: {}
+      request:
+        response: {status: 200, body: {}}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: tabledata_list_without_true_filter
+    description: See the header.
+    template: rest
+    vars:
+      setup: ${shoes}
+      method: GET
+      resource: datasets/${dataset}/tables/t/data
+      body: null
+    expect:
+      setup: {}
+      request:
+        error:
+          status: 403
+          body:
+            error:
+              code: 403
+              message: ${no_full_access}
+              errors:
+                - domain: global
+                  message: ${no_full_access}
+                  reason: accessDenied
+              status: PERMISSION_DENIED
+  - name: tabledata_list_with_true_filter
+    template: rest
+    vars:
+      setup: ${true_filter}
+      method: GET
+      resource: datasets/${dataset}/tables/t/data
+      body: null
+    expect:
+      setup: {}
+      request:
+        status: 200
+        totalRows: '2'
+        rows:
+          - f: [{v: '1'}, {v: US}, {v: '{"a":1}'}]
+          - f: [{v: '2'}, {v: EU}, {v: '{"a":2}'}]
+      list: {first: all_access, firstFilter: 'TRUE'}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}]}]}]
+  - name: insert_all
+    description: insertAll writes to a table with policies with TRUE filter access.
+    template: rest
+    vars:
+      setup: ${true_filter}
+      method: POST
+      resource: datasets/${dataset}/tables/t/insertAll
+      body:
+        rows:
+          - json: {id: 3, region: EU}
+    expect:
+      setup: {}
+      request: {status: 200}
+      list: {first: all_access, firstFilter: 'TRUE'}
+      followup:
+        rows: [{f: [{v: [{v: '1'}, {v: '2'}, {v: '3'}]}]}]
+  - name: information_schema_times
+    description: A policy's times are those of its creation.
+    template: statement
+    vars:
+      setup: ${shoes}
+      statement: >-
+        SELECT
+          ABS(TIMESTAMP_DIFF(CURRENT_TIMESTAMP(), creation_time, MINUTE)) < 10 AS recent,
+          creation_time = last_modified_time AS unmodified
+        FROM `${project}.${dataset}.INFORMATION_SCHEMA.ROW_ACCESS_POLICIES`
+    expect:
+      setup: {}
+      statement:
+        status: 200
+        rows: [{f: [{v: 'true'}, {v: 'true'}]}]
+      followup:
+        rows: [{f: [{v: [{v: '1'}]}]}]
+  - name: rest_insert_filter_with_statements
+    description: A filterPredicate that closes its parenthesis is a syntax error.
+    template: rest_code
+    vars:
+      resource: datasets/${dataset}/tables/t/rowAccessPolicies
+      body:
+        rowAccessPolicyReference:
+          projectId: ${project}
+          datasetId: ${dataset}
+          tableId: t
+          policyId: p
+        filterPredicate: TRUE); DROP TABLE ${table}; SELECT (1
+        grantees: [allAuthenticatedUsers]
+    expect:
+      setup: {}
+      request: {status: 400, code: 400, errorStatus: INVALID_ARGUMENT}

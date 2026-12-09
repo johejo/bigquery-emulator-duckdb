@@ -71,8 +71,10 @@ std::optional<std::string> TableReadQuery(Backend& backend, const TableReference
 TableWriteRestriction TableWriteRestrictionOf(Backend& backend, const TableReference& table);
 // The table as a FROM relation, using its alternative read query when present.
 std::string ReadTableRelation(Backend& backend, const TableReference& table);
-// Rejects ordinary row writes to restricted storage, including snapshots.
-void CheckWritableTable(Backend& backend, const TableReference& table);
+// Rejects ordinary row writes to restricted storage, including snapshots, and, unless the caller
+// has checked them (`policies_checked`), to tables with row access policies.
+void CheckWritableTable(Backend& backend, const TableReference& table,
+                        bool policies_checked = false);
 
 std::optional<std::string> LocationOf(Backend& backend, const DatasetReference& dataset);
 

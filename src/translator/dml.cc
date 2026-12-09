@@ -17,6 +17,7 @@
 #include "src/duckdb_sql.h"
 #include "src/field_schema.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/table_metadata.h"
 #include "src/timestamp_precision.h"
 #include "src/translated_statement.h"
@@ -78,6 +79,9 @@ bool WritableDmlTable(const googlesql::Table* table, const Scope& scope) {
     case TableWriteRestriction::kSnapshot:
       throw std::invalid_argument("Invalid value: Table " + TableName(stored->reference()) +
                                   " is a snapshot, and snapshots are immutable.");
+    case TableWriteRestriction::kRowAccessPolicy:
+      // DML on a table with row access policies requires TRUE filter access.
+      throw NoFullAccessQueryError(stored->reference());
     case TableWriteRestriction::kNone:
       break;
   }

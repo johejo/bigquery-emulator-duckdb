@@ -307,6 +307,22 @@ cc_test(
 )
 
 cc_library(
+    name = "row_access_policy",
+    srcs = ["src/row_access_policy.cc"],
+    hdrs = ["src/row_access_policy.h"],
+    copts = ["-std=c++20"],
+    implementation_deps = [
+        "@abseil-cpp//absl/strings",
+        "@abseil-cpp//absl/time",
+    ],
+    deps = [
+        ":api_error",
+        ":references",
+        "@nlohmann_json//:json",
+    ],
+)
+
+cc_library(
     name = "table_metadata",
     srcs = ["src/table_metadata.cc"],
     hdrs = ["src/table_metadata.h"],
@@ -324,6 +340,7 @@ cc_library(
         ":location",
         ":partitioning",
         ":references",
+        ":row_access_policy",
         "@nlohmann_json//:json",
     ],
 )
@@ -534,6 +551,7 @@ cc_library(
         ":partitioning",
         ":references",
         ":routine",
+        ":row_access_policy",
         ":table_metadata",
         ":table_source",
         ":type_mapping",
@@ -693,6 +711,7 @@ cc_library(
         ":ddl_option_types",
         ":duckdb_sql",
         ":language_options",
+        ":row_access_policy",
         ":table_path",
         ":type_mapping",
         "@abseil-cpp//absl/status",
@@ -785,6 +804,7 @@ cc_library(
         ":field_schema",
         ":references",
         ":routine",
+        ":row_access_policy",
         ":statement_resources",
         ":table_metadata",
     ],
@@ -1247,6 +1267,7 @@ cc_library(
         ":field_schema",
         ":gcs_uri",
         ":references",
+        ":row_access_policy",
         ":table_metadata",
         "@nlohmann_json//:json",
     ],
@@ -1516,6 +1537,7 @@ cc_library(
         "src/sql_runtime_destination.cc",
         "src/sql_runtime_query.cc",
         "src/sql_runtime_routines.cc",
+        "src/sql_runtime_row_access.cc",
         "src/sql_runtime_tabledata.cc",
         "src/sql_runtime_tables.cc",
     ],
@@ -1542,6 +1564,7 @@ cc_library(
         ":result_googlesql",
         ":result_value",
         ":routine_catalog",
+        ":row_access_policy",
         ":schema_sql",
         ":script",
         ":statement_resources",
@@ -1620,6 +1643,7 @@ cc_library(
         ":object_ref",
         ":parquet_metadata",
         ":result_googlesql",
+        ":row_access_policy",
         ":schema_sql",
         ":service_backend",
         ":service_table_provider",
@@ -2337,6 +2361,7 @@ cc_library(
         ":partition_policy_read",
         ":references",
         ":routine",
+        ":row_access_policy",
         ":statement_resources",
         ":table_comments",
         ":table_history",

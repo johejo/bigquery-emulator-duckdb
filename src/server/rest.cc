@@ -25,6 +25,7 @@
 #include "src/httplib.h"
 #include "src/logging.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/server/requests.h"
 #include "src/server/resources.h"
 #include "src/server/routes.h"
@@ -154,12 +155,28 @@ class RestServer::Impl {
     }
   }
 
-  static void WriteError(httplib::Response& response, const ApiError& error) {
+  static void WriteError(httplib::Response& response, const ApiError& error, bool details = true) {
     if (error.http_status() >= 500) {
       ABSL_LOG(ERROR) << error.what();
     }
     response.status = error.http_status();
-    response.set_content(ErrorBody(error).dump(), "application/json");
+    response.set_content(ErrorBody(error, details).dump(), "application/json");
+  }
+
+  // Wraps a rowAccessPolicies handler, whose errors have no errors array in BigQuery's answers.
+  static httplib::Server::Handler PolicyJson(Handler handler) {
+    return [handler = std::move(handler)](const httplib::Request& request,
+                                          httplib::Response& response) {
+      try {
+        response.set_content(handler(request, response).dump(), "application/json");
+      } catch (const ApiError& error) {
+        WriteError(response, error, /*details=*/false);
+      } catch (const json::exception& error) {
+        // A field of the wrong type.
+        WriteError(response, ApiError::Invalid(std::string("Invalid request: ") + error.what()),
+                   /*details=*/false);
+      }
+    };
   }
 
   // Runs a handler and maps ApiError to BigQuery's error format.
@@ -434,6 +451,60 @@ class RestServer::Impl {
           }));
     Route("bigquery.routines.delete", {}, NoContent([this](const httplib::Request& request) {
             emulator_.DeleteRoutine(RoutineFromPath(request));
+          }));
+
+    // rowAccessPolicies: insert and update take grantees, which BigQuery keeps in IAM rather than
+    // in the resource; update replaces them, with none when it leaves them out.
+    const auto policy_path = [](const httplib::Request& request) {
+      return std::pair(TableFromPath(request), Param(request, "policyId"));
+    };
+    const auto write_policy = [this, policy_path](bool update) {
+      return PolicyJson(
+          [this, policy_path, update](const httplib::Request& request, httplib::Response&) {
+            const TableReference table = TableFromPath(request);
+            const json body = ParseBody(request);
+            const json reference = body.value("rowAccessPolicyReference", json::object());
+            const std::string policy_id =
+                update ? policy_path(request).second : reference.value("policyId", "");
+            if (policy_id.empty()) {
+              throw ApiError::Required("rowAccessPolicyReference.policyId");
+            }
+            // BigQuery writes the policy as DDL, which a missing filter makes a syntax error.
+            return RowAccessPolicyJson(
+                table, emulator_.WriteRowAccessPolicy(
+                           table, policy_id, body.value("filterPredicate", std::string()),
+                           body.value("grantees", std::vector<std::string>{}), update));
+          });
+    };
+    Route("bigquery.rowAccessPolicies.insert", {}, write_policy(/*update=*/false));
+    Route("bigquery.rowAccessPolicies.update", {}, write_policy(/*update=*/true));
+    Route("bigquery.rowAccessPolicies.list", {"pageSize", "pageToken"},
+          PolicyJson([this](const httplib::Request& request, httplib::Response&) {
+            const TableReference table = TableFromPath(request);
+            return RowAccessPolicyList(table, emulator_.ListRowAccessPolicies(table),
+                                       ParseRowAccessPolicyList(request));
+          }));
+    Route("bigquery.rowAccessPolicies.get", {},
+          PolicyJson([this, policy_path](const httplib::Request& request, httplib::Response&) {
+            const auto [table, policy_id] = policy_path(request);
+            return RowAccessPolicyJson(table, emulator_.GetRowAccessPolicy(table, policy_id));
+          }));
+    Route("bigquery.rowAccessPolicies.delete", {"force"},
+          PolicyJson([this, policy_path](const httplib::Request& request, httplib::Response&) {
+            const auto [table, policy_id] = policy_path(request);
+            emulator_.DeleteRowAccessPolicies(table, {policy_id}, QueryParamBool(request, "force"));
+            return json::object();
+          }));
+    Route("bigquery.rowAccessPolicies.batchDelete", {},
+          PolicyJson([this](const httplib::Request& request, httplib::Response&) {
+            const json body = ParseBody(request);
+            const auto ids = body.value("policyIds", std::vector<std::string>{});
+            if (ids.empty()) {
+              throw ApiError::Required("policyIds");
+            }
+            emulator_.DeleteRowAccessPolicies(TableFromPath(request), ids,
+                                              body.value("force", false));
+            return json::object();
           }));
 
     // Ignores formatOptions.timestampOutputFormat.

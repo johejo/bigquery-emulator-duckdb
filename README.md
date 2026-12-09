@@ -129,6 +129,8 @@ files from before explicit registration must be registered once with `--project`
 With `--session-user ID`, `SESSION_USER()` returns that identity as a `STRING` for every
 client and project. The value must be nonempty and is returned unchanged. Without this option,
 the function is unsupported. Stored views use the executing process's identity; it is not persisted.
+Row access policies grant access to that identity, as
+[Row access policies](docs/compatibility.md#row-access-policies) describes.
 
 ```sh
 just run serve --project='{"projectId":"test"}' --session-user='alice@example.com'
@@ -299,7 +301,8 @@ Unsupported behavior is rejected, with these deliberate exceptions:
   or 14-day restriction on changing the model again.
 - `TABLESAMPLE SYSTEM` samples DuckDB vectors of 2048 rows rather than BigQuery storage blocks.
 - `SESSION_USER()` returns the configured `--session-user` identity, rather than an authenticated
-  caller.
+  caller, and row access policies grant access to that identity. Their grantees are not checked
+  to exist.
 - `EXTERNAL_QUERY` reaches the PostgreSQL, MySQL or Spanner databases that `--connection` configures,
   and ObjectRef functions and object tables authorize with the Cloud resource connections it
   declares, rather than connections that the Connection API creates.

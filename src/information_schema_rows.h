@@ -20,6 +20,8 @@ Cell String(const std::string& value);
 Cell Int(int64_t value);
 // A time in milliseconds since the Unix epoch as INFORMATION_SCHEMA spells it.
 std::string FormatMillis(int64_t millis);
+// `micros` since the epoch, as INFORMATION_SCHEMA reports a TIMESTAMP with microseconds.
+std::string FormatMicros(int64_t micros);
 // An unknown creation time, recorded as zero, is NULL.
 Cell CreationTime(int64_t millis);
 // An unset metadata string is NULL.

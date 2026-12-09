@@ -27,6 +27,7 @@
 #include "src/field_schema.h"
 #include "src/function_catalog/catalog.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/schema_sql.h"
 #include "src/sql_runtime.h"
 #include "src/table_metadata.h"
@@ -113,6 +114,11 @@ TableDataPage SqlRuntime::ListTableData(TableReference table, int64_t start_inde
   }
   if (info.view_query) {
     throw ApiError::Invalid("Cannot read a view with tabledata.list; use a query instead");
+  }
+  // BigQuery requires TRUE filter access to list a table with row access policies.
+  if (const auto& policies = info.metadata.row_access_policies;
+      !policies.empty() && !HasTrueFilterAccess(policies, backend_.SessionUser())) {
+    throw NoFullAccessError(info.reference);
   }
   const std::string columns = selected_fields.empty()
                                   ? ReadColumns(info.schema)
@@ -504,7 +510,9 @@ std::vector<InsertError> SqlRuntime::InsertTableData(TableReference table, const
   if (info.metadata.snapshot.has_value()) {
     throw ApiError::Invalid("Cannot add rows to a table of type SNAPSHOT.");
   }
-  CheckWritableTable(backend_, table);
+  // BigQuery's answers: insertAll writes to a table with row access policies with or without
+  // TRUE filter access.
+  CheckWritableTable(backend_, table, /*policies_checked=*/true);
   if (info.schema.empty()) {
     throw ApiError::Invalid("The destination table has no schema.");
   }

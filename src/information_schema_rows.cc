@@ -18,6 +18,11 @@ std::string FormatMillis(int64_t millis) {
                           absl::UTCTimeZone());
 }
 
+std::string FormatMicros(int64_t micros) {
+  return absl::FormatTime("%Y-%m-%dT%H:%M:%E6SZ", absl::FromUnixMicros(micros),
+                          absl::UTCTimeZone());
+}
+
 // The time a dataset, table or view was created, or NULL for one created before the emulator
 // recorded it.
 Cell CreationTime(int64_t millis) {

@@ -1,0 +1,639 @@
+{
+  "version": 1,
+  "cases": {
+    "batch_delete_duplicate_ids": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "b"
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "batch_delete_missing": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "request": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 400,
+                "message": "Dropping the last row access policy would make the table accessible to all users who have access to the table. If this is intended, please set force to true.",
+                "status": "FAILED_PRECONDITION"
+              }
+            },
+            "status": 400
+          }
+        },
+        "setup": {}
+      }
+    },
+    "batch_delete_missing_keeps_others": {
+      "project": "johejo-sandbox",
+      "run": "mdhvleogxnidbem3ik6kv4tmgz",
+      "steps": {
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "a"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "b"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "c"
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "errorStatus": "NOT_FOUND",
+          "status": 404
+        },
+        "setup": {}
+      }
+    },
+    "batch_delete_missing_of_three": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "request": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 404,
+                "message": "Not found: Row access policy missing on table johejo-sandbox:bqa_wrav6ezwlmxu3gsmf7kizygvme_batch_delete_missing_of_three.t",
+                "status": "NOT_FOUND"
+              }
+            },
+            "status": 404
+          }
+        },
+        "setup": {}
+      }
+    },
+    "batch_delete_only_missing": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "request": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 400,
+                "message": "Dropping the last row access policy would make the table accessible to all users who have access to the table. If this is intended, please set force to true.",
+                "status": "FAILED_PRECONDITION"
+              }
+            },
+            "status": 400
+          }
+        },
+        "setup": {}
+      }
+    },
+    "copy_job": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "copy_job_append": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "eu"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "copy_job_append_same_id": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {
+          "errorResult": {
+            "message": "Copy job will result in row access policies with duplicate policy ids. Duplicate policy ids found:\n  Policy Id: all_access on tables\n    johejo-sandbox:bqa_wrav6ezwlmxu3gsmf7kizygvme_copy_job_append_same_id.t\n    johejo-sandbox:bqa_wrav6ezwlmxu3gsmf7kizygvme_copy_job_append_same_id.copied\n",
+            "reason": "invalid"
+          }
+        },
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "all_access"
+                },
+                {
+                  "v": "region = 'EU'"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                },
+                {
+                  "v": "TRUE"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "copy_job_truncate": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "copy_job_truncate_without_policies": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "copied"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "create_table_like_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "liked"
+                },
+                {
+                  "v": "us"
+                }
+              ]
+            },
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "us"
+                }
+              ]
+            }
+          ]
+        },
+        "setup": {},
+        "statement": {
+          "status": 200
+        }
+      }
+    },
+    "insert_all_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": [
+                    {
+                      "v": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "request": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "list_order": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": [
+                    {
+                      "v": "1"
+                    },
+                    {
+                      "v": "2"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "setup": {},
+        "statement": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": [
+                    {
+                      "v": "a"
+                    },
+                    {
+                      "v": "b"
+                    }
+                  ]
+                }
+              ]
+            }
+          ],
+          "status": 200
+        }
+      }
+    },
+    "on_snapshot": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "setup": {},
+        "statement": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 400,
+                "errors": [
+                  {
+                    "domain": "global",
+                    "message": "Row access policies are only supported on BigQuery tables, BigLake external tables, and BigQuery tables for Apache Iceberg",
+                    "reason": "invalid"
+                  }
+                ],
+                "message": "Row access policies are only supported on BigQuery tables, BigLake external tables, and BigQuery tables for Apache Iceberg",
+                "status": "INVALID_ARGUMENT"
+              }
+            },
+            "status": 400
+          }
+        }
+      }
+    },
+    "query_destination_append": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": [
+                    {
+                      "v": "1"
+                    },
+                    {
+                      "v": "2"
+                    },
+                    {
+                      "v": "3"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_append_policies": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_append_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": [
+                    {
+                      "v": "1"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_truncate": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "done": {},
+        "followup": {},
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_truncate_data": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "all_access"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_truncate_data_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "mdhvleogxnidbem3ik6kv4tmgz",
+      "steps": {
+        "done": {},
+        "followup": {
+          "rows": [
+            {
+              "f": [
+                {
+                  "v": "t"
+                },
+                {
+                  "v": "us"
+                }
+              ]
+            }
+          ]
+        },
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "query_destination_truncate_without_true_filter": {
+      "project": "johejo-sandbox",
+      "run": "wrav6ezwlmxu3gsmf7kizygvme",
+      "steps": {
+        "done": {},
+        "followup": {},
+        "insert": {
+          "status": 200
+        },
+        "setup": {}
+      }
+    },
+    "unknown_member_type": {
+      "project": "johejo-sandbox",
+      "run": "bae6hwe2rlwtm3ih3aau73emph",
+      "steps": {
+        "setup": {},
+        "statement": {
+          "error": {
+            "body": {
+              "error": {
+                "code": 400,
+                "errors": [
+                  {
+                    "domain": "global",
+                    "message": "Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on table johejo-sandbox:bqa_bae6hwe2rlwtm3ih3aau73emph_unknown_member_type.t: The member team:someone@example.com is of an unknown type. Please set a valid type prefix for the member.",
+                    "reason": "invalid"
+                  }
+                ],
+                "message": "Failed to create row access policy: IAM setPolicy failed for RowAccessPolicy p on table johejo-sandbox:bqa_bae6hwe2rlwtm3ih3aau73emph_unknown_member_type.t: The member team:someone@example.com is of an unknown type. Please set a valid type prefix for the member.",
+                "status": "INVALID_ARGUMENT"
+              }
+            },
+            "status": 400
+          }
+        }
+      }
+    }
+  }
+}

@@ -79,3 +79,24 @@ func TestConfigured(t *testing.T) {
 		})
 	}
 }
+
+// Row access policies match their user and service account grantees to the configured identity,
+// which BigQuery tests cannot choose.
+func TestRowAccessPolicies(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	p, err := serverprocess.StartEmulator(ctx, binary(t), "", "--host", "127.0.0.1", "--http-port", "0", `--project={"projectId":"one"}`, "--session-user=alice@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := p.Stop(); err != nil {
+			t.Error(err)
+		}
+	}()
+	cmd := exec.CommandContext(t.Context(), "runn", "run", "row_access.yml")
+	cmd.Env = append(os.Environ(), "SESSION_USER_API="+p.URL)
+	if output, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("runn: %v\n%s", err, output)
+	}
+}

@@ -38,6 +38,16 @@ std::optional<std::vector<int>> BigQueryTable::PrimaryKey() const {
 
 std::optional<TableRead> BigQueryTable::ReadQuery() const { return source_.ReadQuery(reference()); }
 
+std::optional<TableRead> BigQueryTable::UnfilteredReadQuery() const {
+  return source_.UnfilteredReadQuery(reference());
+}
+
+bool BigQueryTable::HasRowAccessPolicies() const {
+  return source_.HasRowAccessPolicies(reference());
+}
+
+bool BigQueryTable::HasTrueFilterAccess() const { return source_.HasTrueFilterAccess(reference()); }
+
 std::optional<std::string> BigQueryTable::DmlTargetFilter(const std::string& alias) const {
   return source_.DmlTargetFilter(reference(), alias);
 }

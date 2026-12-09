@@ -193,6 +193,28 @@ DDL can clear the option with `NULL`. Time travel is unsupported:
 - for times other than a query parameter, a script variable, or `CURRENT_TIMESTAMP()` with
   `TIMESTAMP_ADD` or `TIMESTAMP_SUB`, since BigQuery evaluates the time in America/Los_Angeles.
 
+### Row access policies
+
+Queries, views and extracts show the rows of the
+[row access policies](../third_party/bigquery_docs/row-level-security-intro.md) that grant the
+`--session-user` identity access: `user:` and `serviceAccount:` grantees that name it, and
+`allUsers` and `allAuthenticatedUsers`, which include everyone. The emulator does not know who
+belongs to a group, a domain or a federated principal, so a read that such a grantee could widen is
+unsupported, as is every read that depends on a grantee without `--session-user`. Grantees are not
+checked to exist, which BigQuery checks with IAM. DML, `tabledata.list`, `CREATE TABLE COPY`,
+`CLONE` and `CREATE SNAPSHOT TABLE` require a `TRUE` filter that grants the session user access,
+as BigQuery's
+[TRUE filter](../third_party/bigquery_docs/using-row-level-security-with-features.md) does.
+The Storage Read API, which that page lists among them, returns the rows the policies grant
+without one, as BigQuery does.
+
+`CREATE ROW ACCESS POLICY` takes only tables the emulator stores, not external tables, and its
+filter cannot read other tables or use parameters or variables. Graph queries cannot read tables
+with policies. Copies of one table give the destination the source's policies,
+added to those of a table a copy job appends to. A query job's `WRITE_TRUNCATE` drops a
+destination's policies. Copy jobs of several tables or snapshots, loads and the Storage Write API
+are unsupported on tables with policies.
+
 ### Schema changes
 
 `tables.patch` and `tables.update` change schema, view definition, description, friendly name,
@@ -207,7 +229,7 @@ Storage writes require a schema, including for a table created by `tables.insert
 Temporary, recursive and value-table views, and views that read temporary tables, are unsupported.
 
 Logical views may use `SECURE_CONTEXT`, but requests cannot supply secure context values, so
-queries on those views fail with a missing-value error. Row access policies are unsupported.
+queries on those views fail with a missing-value error.
 
 Queries resolve views using the current definitions of persistent SQL UDFs and table functions.
 A changed UDF return type is reflected in query results, while the stored view schema stays

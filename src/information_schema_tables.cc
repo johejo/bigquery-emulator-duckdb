@@ -24,6 +24,7 @@
 #include "src/information_schema_view.h"
 #include "src/partitioning.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/table_metadata.h"
 #include "src/table_source.h"
 #include "src/type_mapping.h"
@@ -439,6 +440,36 @@ absl::StatusOr<std::vector<Row>> TableSnapshotsRows(const ViewContext& context) 
                                                           String(snapshot.base_table.table_id),
                                                           String(snapshot.time),
                                                       }));
+    }
+  }
+  return rows;
+}
+
+absl::StatusOr<std::vector<Row>> RowAccessPoliciesRows(const ViewContext& context) {
+  std::vector<Row> rows;
+  for (const DatasetReference& dataset : context.datasets) {
+    // The view leaves out hidden datasets, whose IDs begin with an underscore
+    // (third_party/bigquery_docs/information-schema-row-access-policies.md, Limitations).
+    if (dataset.dataset_id.starts_with('_')) {
+      continue;
+    }
+    for (const std::string& table :
+         context.source.ListTables(dataset.project_id, dataset.dataset_id)) {
+      const std::optional<TableDescription> description =
+          context.source.DescribeTable(dataset.project_id, dataset.dataset_id, table);
+      if (!description.has_value()) {
+        continue;
+      }
+      std::ranges::transform(description->metadata.row_access_policies, std::back_inserter(rows),
+                             [&](const RowAccessPolicy& policy) {
+                               return Concat(Identity(dataset, table),
+                                             {
+                                                 String(policy.policy_id),
+                                                 String(policy.filter_predicate),
+                                                 String(FormatMicros(policy.creation_time)),
+                                                 String(FormatMicros(policy.last_modified_time)),
+                                             });
+                             });
     }
   }
   return rows;

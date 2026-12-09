@@ -351,6 +351,9 @@ std::optional<std::string> CreatePropertyGraph(
         }
         uses_view = true;
       } else {
+        if (stored != nullptr && stored->HasRowAccessPolicies()) {
+          return Unsupported(scope, "graph queries of tables with row access policies");
+        }
         const auto description = stored == nullptr ? std::nullopt : stored->Describe();
         if (stored == nullptr || stored->ReadQuery() ||
             (description && description->metadata.require_partition_filter)) {
@@ -470,6 +473,11 @@ namespace {
 std::optional<std::string> GraphElementSource(const googlesql::Table& table, const Scope& scope) {
   const auto* view = dynamic_cast<const googlesql::SQLView*>(&table);
   if (view == nullptr) {
+    // The DuckDB table holds every row, which a table's row access policies would filter.
+    if (const auto* stored = dynamic_cast<const BigQueryTable*>(&table);
+        stored != nullptr && stored->HasRowAccessPolicies()) {
+      return Unsupported(scope, "graph queries of tables with row access policies");
+    }
     return QuoteIdentifierPath(table.FullName());
   }
   const auto& query = *view->view_query();
@@ -479,6 +487,9 @@ std::optional<std::string> GraphElementSource(const googlesql::Table& table, con
   for (const auto* input : inputs) {
     const auto* stored =
         dynamic_cast<const BigQueryTable*>(input->GetAs<googlesql::ResolvedTableScan>()->table());
+    if (stored != nullptr && stored->HasRowAccessPolicies()) {
+      return Unsupported(scope, "graph queries of tables with row access policies");
+    }
     const auto description = stored == nullptr ? std::nullopt : stored->Describe();
     if (stored != nullptr &&
         (stored->ReadQuery() || (description && description->metadata.require_partition_filter))) {

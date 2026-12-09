@@ -47,6 +47,7 @@
 #include "src/duckdb_sql.h"
 #include "src/field_schema.h"
 #include "src/language_options.h"
+#include "src/row_access_policy.h"
 #include "src/table_path.h"
 #include "src/timestamp_precision.h"
 #include "src/type_mapping.h"
@@ -359,6 +360,11 @@ absl::Status CheckCastTypeParameters(std::string_view sql, bool expression) {
   return absl::OkStatus();
 }
 
+// BigQuery's error for a row access policy filter that calls a UDF, followed by its quoted name.
+constexpr std::string_view kPolicyFunctions =
+    "Referencing functions/procedures within a standard SQL row access policy is unsupported. "
+    "Found: ";
+
 // COPY, CLONE and CREATE SNAPSHOT TABLE require a base-table scan, so reject views before their
 // inlining changes the scan's shape. LIKE likewise needs the source's stored metadata rather than
 // its query.
@@ -533,6 +539,25 @@ absl::StatusOr<googlesql::AnalyzerOptions> AnalyzerOptions(TimestampPrecision pr
       if (scan->Is<googlesql::ResolvedTableScan>()) {
         GOOGLESQL_RETURN_IF_ERROR(
             CheckViewSource(scan->GetAs<googlesql::ResolvedTableScan>()->table(), "SNAPSHOT"));
+      }
+    }
+    // View inlining would replace the policy's table scan, and UDF inlining erase the calls a
+    // filter cannot make.
+    if (statement != nullptr && statement->Is<googlesql::ResolvedCreateRowAccessPolicyStmt>()) {
+      const auto& create = *statement->GetAs<googlesql::ResolvedCreateRowAccessPolicyStmt>();
+      if (dynamic_cast<const googlesql::SQLView*>(create.table_scan()->table()) != nullptr) {
+        return absl::InvalidArgumentError(kRowAccessPolicyTables);
+      }
+      std::vector<const googlesql::ResolvedNode*> calls;
+      // The traversal includes the predicate itself.
+      create.predicate()->GetDescendantsSatisfying(
+          &googlesql::ResolvedNode::Is<googlesql::ResolvedFunctionCall>, &calls);
+      for (const auto* node : calls) {
+        const auto* function = node->GetAs<googlesql::ResolvedFunctionCall>()->function();
+        if (!IsBuiltinFunction(*function)) {
+          return absl::InvalidArgumentError(absl::StrCat(
+              kPolicyFunctions, "\"", absl::StrJoin(function->FunctionNamePath(), "."), "\""));
+        }
       }
     }
     if (statement != nullptr && statement->Is<googlesql::ResolvedCreateTableAsSelectStmt>()) {
@@ -717,9 +742,10 @@ absl::Status CheckResultColumns(const googlesql::ResolvedStatement& statement,
   return absl::OkStatus();
 }
 
-// The resolver turns a missing foreign key target into INVALID_ARGUMENT. BigQuery reports
-// notFound instead, including when CREATE TABLE references the table it would create.
-// Recheck only missing-table failures, so other validation errors retain their precedence.
+// The resolver turns a missing foreign key target, or the missing table of a row access policy
+// statement, into INVALID_ARGUMENT. BigQuery reports notFound instead, including when CREATE
+// TABLE references the table it would create. Recheck only missing-table failures, so other
+// validation errors retain their precedence.
 void CheckMissingForeignKeyTarget(std::string_view sql, const absl::Status& status,
                                   googlesql::Catalog& catalog) {
   if (!status.message().starts_with("Table not found:")) {
@@ -734,10 +760,21 @@ void CheckMissingForeignKeyTarget(std::string_view sql, const absl::Status& stat
   while (!nodes.empty()) {
     const auto* node = nodes.back();
     nodes.pop_back();
+    const googlesql::ASTPathExpression* path = nullptr;
     if (const auto* reference = node->GetAsOrNull<googlesql::ASTForeignKeyReference>()) {
+      path = reference->table_name();
+    } else if (const auto* create =
+                   node->GetAsOrNull<googlesql::ASTCreateRowAccessPolicyStatement>()) {
+      path = create->target_path();
+    } else if (const auto* drop = node->GetAsOrNull<googlesql::ASTDropRowAccessPolicyStatement>()) {
+      path = drop->table_name();
+    } else if (const auto* drop_all =
+                   node->GetAsOrNull<googlesql::ASTDropAllRowAccessPoliciesStatement>()) {
+      path = drop_all->table_name();
+    }
+    if (path != nullptr) {
       const googlesql::Table* table = nullptr;
-      const absl::Status found =
-          catalog.FindTable(reference->table_name()->ToIdentifierVector(), &table);
+      const absl::Status found = catalog.FindTable(path->ToIdentifierVector(), &table);
       if (absl::IsNotFound(found)) {
         throw ApiError::NotFound(std::string(found.message()));
       }
@@ -800,6 +837,12 @@ AnalyzerResult AnalyzeGoogleSql(const std::string& sql, googlesql::Catalog& cata
   const absl::Status status =
       googlesql::AnalyzeStatement(sql, *options, &catalog, &type_factory, &analyzer_output);
   if (!status.ok()) {
+    if (status.message() == kRowAccessPolicyTables) {
+      throw ApiError::Invalid(std::string(status.message()));
+    }
+    if (status.message().starts_with(kPolicyFunctions)) {
+      throw ApiError::InvalidQuery(std::string(status.message())).WithLocation("q");
+    }
     CheckMissingForeignKeyTarget(sql, status, catalog);
     // These errors have been checked against BigQuery, including their location format: the
     // first line of the caret message, with " [at 1:29]" written as " at [1:29]".

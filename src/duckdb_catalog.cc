@@ -418,11 +418,15 @@ std::string ReadTableRelation(Backend& backend, const TableReference& table) {
   return query ? "(" + *query + ") AS _bq_storage" : QualifiedName(table);
 }
 
-void CheckWritableTable(Backend& backend, const TableReference& table) {
+void CheckWritableTable(Backend& backend, const TableReference& table, bool policies_checked) {
   const auto comment = RelationComment(backend, RelationType::kTable, table);
   const auto metadata = comment ? CommentMetadata(*comment) : TableMetadata{};
   if (metadata.time_partitioning && metadata.time_partitioning->expiration_ms) {
     throw ApiError::Unsupported("partition expiration for API writes and query destinations");
+  }
+  if (!policies_checked && !metadata.row_access_policies.empty()) {
+    throw ApiError::Unsupported(
+        "API writes and query destinations into tables with row access policies");
   }
   switch (TableWriteRestrictionOf(backend, table)) {
     case TableWriteRestriction::kExternalNumericStorage:
@@ -434,6 +438,7 @@ void CheckWritableTable(Backend& backend, const TableReference& table) {
       throw ApiError::Invalid("Table " + TableName(table) +
                               " is a snapshot, and snapshots are immutable.");
     case TableWriteRestriction::kNone:
+    case TableWriteRestriction::kRowAccessPolicy:
       return;
   }
 }

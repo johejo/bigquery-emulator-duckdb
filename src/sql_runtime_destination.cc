@@ -23,8 +23,10 @@
 #include "src/function_catalog/catalog.h"
 #include "src/location.h"
 #include "src/references.h"
+#include "src/row_access_policy.h"
 #include "src/schema_sql.h"
 #include "src/sql_runtime.h"
+#include "src/table_comments.h"
 #include "src/table_history.h"
 #include "src/table_metadata.h"
 #include "src/translated_statement.h"
@@ -165,6 +167,19 @@ QueryResult SqlRuntime::WriteDestination(
       throw ApiError::Unsupported("copy jobs into tables with foreign keys");
     }
   }
+  // BigQuery's answers: a query appends to a table with row access policies or replaces its rows
+  // without TRUE filter access, keeping its policies, and one that replaces the table drops them.
+  // A copy gives the destination the source's policies, which replace a replaced table's and are
+  // added to an appended table's.
+  // What a restore, WRITE_TRUNCATE_DATA or WRITE_EMPTY does to policies is not known.
+  if (copy && existing.has_value() &&
+      (!existing->metadata.row_access_policies.empty() || !metadata.row_access_policies.empty()) &&
+      (restore ||
+       (write != WriteDisposition::kWriteAppend && write != WriteDisposition::kWriteTruncate))) {
+    throw ApiError::Unsupported(
+        "restores, WRITE_TRUNCATE_DATA and WRITE_EMPTY copies onto existing tables with row access "
+        "policies");
+  }
   if (!existing.has_value() && create == CreateDisposition::kCreateNever) {
     throw ApiError::NotFound("Not found: Table " + TableName(destination));
   }
@@ -173,7 +188,7 @@ QueryResult SqlRuntime::WriteDestination(
     throw ApiError::Duplicate("Already Exists: Table " + TableName(destination)).WithLocation("");
   }
   if (existing.has_value() && write != WriteDisposition::kWriteTruncate) {
-    CheckWritableTable(backend_, destination);
+    CheckWritableTable(backend_, destination, /*policies_checked=*/true);
   }
   // Existing destinations retain their write constraints. Appended rows are written with
   // DuckDB's casts, which round halfway values away from zero, so
@@ -204,6 +219,8 @@ QueryResult SqlRuntime::WriteDestination(
   // table's metadata or keeps it is not known.
   TableMetadata replaced = metadata;
   replaced.primary_key.clear();
+  replaced.row_access_policies.clear();
+  replaced.had_row_access_policies = false;
   if (copy) {
     replaced.default_collation.reset();
   }
@@ -293,6 +310,12 @@ QueryResult SqlRuntime::WriteDestination(
     if (!definition.metadata.default_collation.has_value() && existing.has_value()) {
       definition.metadata.default_collation = existing->metadata.default_collation;
     }
+    // A replaced table that had row access policies still denies time travel.
+    if (existing.has_value() && !restore &&
+        (existing->metadata.had_row_access_policies ||
+         !existing->metadata.row_access_policies.empty())) {
+      definition.metadata.had_row_access_policies = true;
+    }
     if (definition.metadata.time_partitioning &&
         (definition.metadata.time_partitioning->expiration_ms ||
          defaults.default_partition_expiration_ms)) {
@@ -314,6 +337,21 @@ QueryResult SqlRuntime::WriteDestination(
     }
     statements.push_back("INSERT INTO " + target + " BY NAME SELECT " + appended + " FROM " +
                          result_table);
+    if (!metadata.row_access_policies.empty()) {
+      TableMetadata appended_metadata = existing->metadata;
+      for (const RowAccessPolicy& policy : metadata.row_access_policies) {
+        if (std::ranges::find(appended_metadata.row_access_policies, policy.policy_id,
+                              &RowAccessPolicy::policy_id) !=
+            appended_metadata.row_access_policies.end()) {
+          // RunCopy reports BigQuery's error first.
+          throw ApiError::Invalid("Duplicate row access policy ID " + policy.policy_id);
+        }
+        appended_metadata.row_access_policies.push_back(policy);
+      }
+      appended_metadata.had_row_access_policies = true;
+      statements.push_back(
+          TableCommentStatement(destination, std::move(appended_metadata), existing->schema));
+    }
     if (kept.owns_lock()) {
       statements.push_back(CommitVersionsStatement(destination.project_id));
     }
