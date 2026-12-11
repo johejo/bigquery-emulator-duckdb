@@ -7,7 +7,7 @@
 }:
 
 let
-  version = "1.5.59";
+  version = "1.5.60";
   fetch =
     arch: hash:
     fetchurl {
@@ -15,8 +15,8 @@ let
       inherit hash;
     };
   sources = {
-    x86_64-linux = fetch "amd64" "sha256-OU/8B1g51+kwNozm6XiJ1xOFanz6qbTJ+nCPiCy8TF8=";
-    aarch64-linux = fetch "arm64" "sha256-DpoVtHq5mI8x91jnalsNDTCZaXk26D7l41tGtVaZIzQ=";
+    x86_64-linux = fetch "amd64" "sha256-3anFedldrRgKQSw/0nxRrDT+0HxfGE9uwi7mRECtiFs=";
+    aarch64-linux = fetch "arm64" "sha256-n0/eq7rXpVPhjEhB1/qbYghvWOlFOOa64PCI8WZNc60=";
   };
 in
 stdenvNoCC.mkDerivation {
