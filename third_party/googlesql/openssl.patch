@@ -36,7 +36,7 @@ diff --git a/googlesql/base/BUILD b/googlesql/base/BUILD
 diff --git a/googlesql/public/functions/BUILD b/googlesql/public/functions/BUILD
 --- a/googlesql/public/functions/BUILD
 +++ b/googlesql/public/functions/BUILD
-@@ -1296,7 +1296,7 @@ cc_library(
+@@ -1299,7 +1299,7 @@ cc_library(
          "//googlesql/base",
          "//googlesql/base:check",
          "//googlesql/base:endian",

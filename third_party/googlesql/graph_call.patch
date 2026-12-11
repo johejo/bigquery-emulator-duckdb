@@ -9,7 +9,7 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
  #include <vector>
  
  #include "googlesql/common/sql_function_utils.h"
-@@ -317,6 +318,15 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
+@@ -324,6 +325,15 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
      return DefaultVisit(node);
    }
  
@@ -25,7 +25,7 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
    absl::Status VisitResolvedTVFScan(const ResolvedTVFScan* node) override {
      if (node != nullptr && node->tvf() != nullptr &&
          node->tvf()->IsGoogleSQLBuiltin()) {
-@@ -335,8 +345,9 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
+@@ -342,8 +352,9 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
          applicable_rewrites_->insert(REWRITE_LOOKUP_TABLE_TVF);
        }
      }
@@ -37,8 +37,8 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
        applicable_rewrites_->insert(ResolvedASTRewrite::REWRITE_INLINE_SQL_TVFS);
      }
  
-@@ -454,6 +465,7 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
-   bool check_templated_function_calls_;
+@@ -478,6 +489,7 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
+   int delete_scan_count_ = 0;
  
    absl::btree_set<ResolvedASTRewrite>* applicable_rewrites_;
 +  const ResolvedScan* graph_call_tvf_ = nullptr;
@@ -48,7 +48,7 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
 diff --git a/googlesql/analyzer/rewriters/sql_function_inliner.cc b/googlesql/analyzer/rewriters/sql_function_inliner.cc
 --- a/googlesql/analyzer/rewriters/sql_function_inliner.cc
 +++ b/googlesql/analyzer/rewriters/sql_function_inliner.cc
-@@ -553,8 +553,29 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
+@@ -534,8 +534,29 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
        : column_factory_(column_factory) {}
  
   private:
@@ -78,7 +78,7 @@ diff --git a/googlesql/analyzer/rewriters/sql_function_inliner.cc b/googlesql/an
      const TableValuedFunction* tvf = scan->tvf();
      GOOGLESQL_RET_CHECK_NE(tvf, nullptr)
          << "Expected ResolvedTVFScan to have non-null function";
-@@ -706,6 +727,8 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
+@@ -698,6 +719,8 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
    }
  
    ColumnFactory& column_factory_;
