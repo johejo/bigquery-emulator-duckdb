@@ -48,7 +48,7 @@ diff --git a/googlesql/common/testing/testing_proto_util.h b/googlesql/common/te
 diff --git a/googlesql/compliance/BUILD b/googlesql/compliance/BUILD
 --- a/googlesql/compliance/BUILD
 +++ b/googlesql/compliance/BUILD
-@@ -394,6 +394,7 @@ cc_library(
+@@ -396,6 +396,7 @@ cc_library(
      testonly = 1,
      srcs = ["compliance_test_cases.cc"],
      hdrs = ["compliance_test_cases.h"],

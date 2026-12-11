@@ -1,6 +1,10 @@
+diff --git a/googlesql/public/simple_catalog_util.cc b/googlesql/public/simple_catalog_util.cc
 --- a/googlesql/public/simple_catalog_util.cc
 +++ b/googlesql/public/simple_catalog_util.cc
-@@ -370,16 +370,3 @@
+@@ -367,19 +367,6 @@ static absl::StatusOr<std::vector<int>> GetColumnIndices(
+   return column_indices;
+ }
+ 
 -static absl::Status ValidatePropertyDefinition(
 -    const GraphPropertyDeclaration& property_decl) {
 -  GOOGLESQL_RET_CHECK(property_decl.kind() != GraphPropertyDeclaration::Kind::kInvalid)
@@ -17,7 +21,7 @@
  template <typename ElementTableType>
  static absl::Status AddElementTable(
      const ResolvedGraphElementTable* resolved_element_table,
-@@ -396,7 +383,8 @@
+@@ -396,7 +383,8 @@ static absl::Status AddElementTable(
      const GraphPropertyDeclaration* property_decl;
      GOOGLESQL_RETURN_IF_ERROR(graph.FindPropertyDeclarationByName(
          def->property_declaration_name(), property_decl));
@@ -27,7 +31,7 @@
      auto property_def = std::make_unique<SimpleGraphPropertyDefinition>(
          property_decl, def->sql());
      property_defs.push_back(std::move(property_def));
-@@ -511,12 +499,27 @@
+@@ -511,12 +499,27 @@ PopulatePropertyGraph(
    auto graph =
        std::make_unique<SimplePropertyGraph>(create_graph_stmt->name_path());
    // Add all property declarations.
@@ -56,7 +60,7 @@
    }
    // Add all labels.
    for (const auto& resolved_label : create_graph_stmt->label_list()) {
-@@ -589,6 +592,12 @@
+@@ -589,6 +592,12 @@ absl::Status ResolveGraphPropertyDefinitions(
      // serialization/deserialization in SimpleCatalogProto.
      for (const GraphPropertyDefinition* definition : property_definitions) {
        GOOGLESQL_RET_CHECK(definition->Is<SimpleGraphPropertyDefinition>());
