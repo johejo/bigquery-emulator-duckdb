@@ -9,7 +9,7 @@ bazel_dep(name = "curl", version = "8.22.0")
 bazel_dep(name = "google_cloud_cpp", version = "3.12.0")
 bazel_dep(name = "googleapis", version = "0.0.0-20260929-28769825")
 bazel_dep(name = "grpc", version = "1.84.0")
-bazel_dep(name = "googlesql", version = "2026.11.3")
+bazel_dep(name = "googlesql", version = "2026.12.2")
 bazel_dep(name = "googletest", version = "1.18.0", repo_name = "com_google_googletest")
 bazel_dep(name = "bazel_skylib", version = "1.9.2")
 bazel_dep(name = "cli11", version = "2.7.2")
@@ -90,7 +90,7 @@ archive_override(
 
 archive_override(
     module_name = "googlesql",
-    integrity = "sha256-ogEX6e38nRP7xt54xmqCowwZOyXodu/R7GnbD/Jzah0=",
+    integrity = "sha256-nzRWJAp8NjWozuWc5SeywT/luR4BHXT4aZ2otl0jbDY=",
     patch_strip = 1,
     patches = [
         # Lets //:compliance_test use GoogleSQL's compliance test cases.
@@ -101,8 +101,8 @@ archive_override(
         "//third_party/googlesql:graph_measures.patch",
         "//third_party/googlesql:openssl.patch",
     ],
-    strip_prefix = "googlesql-2026.11.3",
-    urls = ["https://github.com/google/googlesql/archive/refs/tags/2026.11.3.tar.gz"],
+    strip_prefix = "googlesql-2026.12.2",
+    urls = ["https://github.com/google/googlesql/archive/refs/tags/2026.12.2.tar.gz"],
 )
 
 # The embedded CPython's SSL and hash modules are compiled against OpenSSL 3.5 headers but link

@@ -48,7 +48,7 @@ diff --git a/googlesql/common/testing/testing_proto_util.h b/googlesql/common/te
 diff --git a/googlesql/compliance/BUILD b/googlesql/compliance/BUILD
 --- a/googlesql/compliance/BUILD
 +++ b/googlesql/compliance/BUILD
-@@ -394,6 +394,7 @@ cc_library(
+@@ -398,6 +398,7 @@ cc_library(
      testonly = 1,
      srcs = ["compliance_test_cases.cc"],
      hdrs = ["compliance_test_cases.h"],
@@ -71,7 +71,7 @@ diff --git a/googlesql/compliance/compliance_test_cases.cc b/googlesql/complianc
 diff --git a/googlesql/compliance/test_driver.h b/googlesql/compliance/test_driver.h
 --- a/googlesql/compliance/test_driver.h
 +++ b/googlesql/compliance/test_driver.h
-@@ -370,7 +370,7 @@ absl::StatusOr<TestDatabase> DeserializeTestDatabase(
+@@ -378,7 +378,7 @@ absl::StatusOr<TestDatabase> DeserializeTestDatabase(
      const TestDatabaseProto& proto, TypeFactory* type_factory,
      const ::google::protobuf::DescriptorPool* descriptor_pool);
  

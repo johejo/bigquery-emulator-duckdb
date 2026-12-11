@@ -63,6 +63,46 @@ known_errors {
 
 known_errors {
   mode: ALLOW_ERROR
+  reason: "Lazy-resolution tables, which BigQuery lacks, are not created; the emulator enables the ROW type only for graph measures"
+  label: "row_type_test:aggregate_basic"
+  label: "row_type_test:aggregate_empty"
+  label: "row_type_test:aggregate_no_columns_referenced"
+  label: "row_type_test:basic"
+  label: "row_type_test:basic_join_inline"
+  label: "row_type_test:column_order_mixed_repeated"
+  label: "row_type_test:complex_field_access"
+  label: "row_type_test:complex_flatten"
+  label: "row_type_test:correlated_scalar_subquery"
+  label: "row_type_test:correlated_scalar_subquery_from_outer"
+  label: "row_type_test:cross_join_table"
+  label: "row_type_test:cte_disjoint_columns"
+  label: "row_type_test:cte_run_once_semantics"
+  label: "row_type_test:is_null"
+  label: "row_type_test:is_null_join"
+  label: "row_type_test:is_null_join_no_columns_referenced"
+  label: "row_type_test:is_null_no_columns_referenced"
+  label: "row_type_test:is_null_referenced_columns_null"
+  label: "row_type_test:is_null_scalar_subquery"
+  label: "row_type_test:join_empty"
+  label: "row_type_test:left_join_table"
+  label: "row_type_test:propagate_mixed_null_row_through_cte"
+  label: "row_type_test:propagate_through_analytic"
+  label: "row_type_test:propagate_through_arrayscan"
+  label: "row_type_test:propagate_through_cte"
+  label: "row_type_test:propagate_through_cte_value"
+  label: "row_type_test:propagate_through_order_by_limit_offset"
+  label: "row_type_test:propagate_through_scalar_subquery"
+  label: "row_type_test:propagate_through_subquery"
+  label: "row_type_test:propagate_through_subquery_value"
+  label: "row_type_test:right_join_table"
+  label: "row_type_test:self_join_disjoint_columns"
+  label: "row_type_test:star_expansion"
+  label: "row_type_test:tablesample"
+  label: "row_type_test:where"
+}
+
+known_errors {
+  mode: ALLOW_ERROR
   reason: "TIMESTAMP precision type parameters are not supported"
   label: "cast_function_test:cast_range_with_truncation"
 }

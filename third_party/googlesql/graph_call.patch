@@ -1,13 +1,15 @@
 diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc
 --- a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc
 +++ b/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc
-@@ -19,4 +19,5 @@
+@@ -18,6 +18,7 @@
+ 
  #include <memory>
  #include <optional>
 +#include <utility>
  #include <vector>
  
-@@ -324,4 +325,13 @@
+ #include "googlesql/common/sql_function_utils.h"
+@@ -324,6 +325,15 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
      return DefaultVisit(node);
    }
  
@@ -21,7 +23,12 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
 +  }
 +
    absl::Status VisitResolvedTVFScan(const ResolvedTVFScan* node) override {
-@@ -345,4 +355,5 @@
+     if (node != nullptr && node->tvf() != nullptr &&
+         node->tvf()->IsGoogleSQLBuiltin()) {
+@@ -342,8 +352,9 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
+         applicable_rewrites_->insert(REWRITE_LOOKUP_TABLE_TVF);
+       }
+     }
 -    if (node->tvf()->Is<SQLTableValuedFunction>() ||
 -        node->tvf()->Is<TemplatedSQLTVF>()) {
 +    if (node != graph_call_tvf_ &&
@@ -29,43 +36,54 @@ diff --git a/googlesql/analyzer/rewriters/rewriter_relevance_checker.cc b/google
 +         node->tvf()->Is<TemplatedSQLTVF>())) {
        applicable_rewrites_->insert(ResolvedASTRewrite::REWRITE_INLINE_SQL_TVFS);
      }
-@@ -463,1 +474,2 @@
+ 
+@@ -478,6 +489,7 @@ class RewriteApplicabilityChecker : public ResolvedASTVisitor {
+   int delete_scan_count_ = 0;
+ 
    absl::btree_set<ResolvedASTRewrite>* applicable_rewrites_;
 +  const ResolvedScan* graph_call_tvf_ = nullptr;
+ 
+   absl::Status VisitResolvedAggregateScanBasePrivate(
+       const ResolvedAggregateScanBase* node) {
 diff --git a/googlesql/analyzer/rewriters/sql_function_inliner.cc b/googlesql/analyzer/rewriters/sql_function_inliner.cc
 --- a/googlesql/analyzer/rewriters/sql_function_inliner.cc
 +++ b/googlesql/analyzer/rewriters/sql_function_inliner.cc
-@@ -978,4 +978,17 @@ class SqlTableFunctionInlineVistor : public ResolvedASTDeepCopyVisitor {
+@@ -534,8 +534,29 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
        : column_factory_(column_factory) {}
  
   private:
-+  absl::Status VisitResolvedGraphCallScan(
-+      const ResolvedGraphCallScan* scan) override {
++  absl::Status PreVisitResolvedGraphCallScan(
++      const ResolvedGraphCallScan& scan) override {
 +    // A GQL CALL is lateral, but the inliner's argument CTEs cannot capture
 +    // columns. Preserve the direct TVF scan for the emulator to lower instead.
-+    if (!scan->subquery()->Is<ResolvedTVFScan>()) {
-+      return CopyVisitResolvedGraphCallScan(scan);
++    if (scan.subquery() != nullptr && scan.subquery()->Is<ResolvedTVFScan>()) {
++      graph_call_tvfs_.insert(scan.subquery());
 +    }
-+    const auto* previous = std::exchange(graph_call_tvf_, scan->subquery());
-+    const auto status = CopyVisitResolvedGraphCallScan(scan);
-+    graph_call_tvf_ = previous;
-+    return status;
++    return absl::OkStatus();
 +  }
 +
-   absl::StatusOr<bool> IsCallInlinable(const ResolvedTVFScan* scan) {
-@@ -994,4 +1007,7 @@ class SqlTableFunctionInlineVistor : public ResolvedASTDeepCopyVisitor {
++  absl::Status PreVisitResolvedTVFScan(const ResolvedTVFScan& scan) override {
++    preserve_tvf_stack_.push_back(graph_call_tvfs_.erase(&scan) > 0);
++    return absl::OkStatus();
++  }
++
+   absl::StatusOr<std::unique_ptr<const ResolvedNode>> PostVisitResolvedTVFScan(
+       std::unique_ptr<const ResolvedTVFScan> scan) override {
++    GOOGLESQL_RET_CHECK(!preserve_tvf_stack_.empty());
++    const bool preserve = preserve_tvf_stack_.back();
++    preserve_tvf_stack_.pop_back();
++    if (preserve) {
++      return scan;
++    }
+     const TableValuedFunction* tvf = scan->tvf();
+     GOOGLESQL_RET_CHECK_NE(tvf, nullptr)
+         << "Expected ResolvedTVFScan to have non-null function";
+@@ -698,6 +719,8 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
    }
  
-   absl::Status VisitResolvedTVFScan(const ResolvedTVFScan* tvf_scan) override {
-+    if (tvf_scan == graph_call_tvf_) {
-+      return CopyVisitResolvedTVFScan(tvf_scan);
-+    }
-     GOOGLESQL_ASSIGN_OR_RETURN(bool inlinable, IsCallInlinable(tvf_scan));
-@@ -1196,6 +1212,7 @@ class SqlTableFunctionInlineVistor : public ResolvedASTDeepCopyVisitor {
- 
-  private:
-   ColumnFactory* column_factory_;
-+  const ResolvedScan* graph_call_tvf_ = nullptr;
+   ColumnFactory& column_factory_;
++  absl::flat_hash_set<const ResolvedScan*> graph_call_tvfs_;
++  std::vector<bool> preserve_tvf_stack_;
  };
  
- class SqlTvfInliner : public Rewriter {
+ // Returns true if `call` (or any of its nested group-by aggregate functions)

@@ -1,7 +1,10 @@
 diff --git a/googlesql/analyzer/resolver.cc b/googlesql/analyzer/resolver.cc
 --- a/googlesql/analyzer/resolver.cc
 +++ b/googlesql/analyzer/resolver.cc
-@@ -2359,2 +2359,7 @@ absl::Status Resolver::PruneColumnLists(const ResolvedNode* node) const {
+@@ -2372,6 +2372,11 @@ absl::Status Resolver::PruneColumnLists(const ResolvedNode* node) const {
+   for (const ResolvedNode* scan_node : scan_nodes) {
+     const ResolvedScan* scan = scan_node->GetAs<ResolvedScan>();
+ 
 +    // The SQL TVF inliner replaces relation argument scans with positional
 +    // references to the argument CTE. Preserve even unused parameter columns.
 +    if (scan->Is<ResolvedRelationArgumentScan>()) {
@@ -9,25 +12,37 @@ diff --git a/googlesql/analyzer/resolver.cc b/googlesql/analyzer/resolver.cc
 +    }
      const std::vector<int>* column_index_list = nullptr;
      if (scan_node->node_kind() == RESOLVED_TABLE_SCAN) {
+       const auto* table_scan = scan->GetAs<ResolvedTableScan>();
 diff --git a/googlesql/analyzer/rewriters/sql_function_inliner.cc b/googlesql/analyzer/rewriters/sql_function_inliner.cc
 --- a/googlesql/analyzer/rewriters/sql_function_inliner.cc
 +++ b/googlesql/analyzer/rewriters/sql_function_inliner.cc
-@@ -1119,4 +1119,9 @@
-         GOOGLESQL_RET_CHECK_GE(scan->argument_list_size(), 1);
--        GOOGLESQL_RETURN_IF_ERROR(
--            ErrorIfArgumentIsCorrelated(*arg_scan, i + 1, arg_name));
+@@ -649,8 +649,19 @@ class SqlTableFunctionInlineVisitor : public ResolvedASTRewriteVisitor {
+       if (IsAnalysisOnlyArg(*arguments[i])) {
+         continue;
+       }
++      if (arguments[i]->scan() != nullptr) {
 +        GOOGLESQL_ASSIGN_OR_RETURN(auto correlated_columns,
-+                         GetCorrelatedColumnSet(*arg_scan));
++                         GetCorrelatedColumnSet(*arguments[i]->scan()));
 +        if (!correlated_columns.empty()) {
 +          return absl::UnimplementedError(absl::StrCat(
 +              "SQL TVF table argument '", arg_name,
 +              "' cannot reference columns outside the argument."));
 +        }
-         const std::string& arg_cte_name = argument_names[i];
++      }
+       std::vector<std::unique_ptr<const ResolvedColumnRef>> column_refs;
+-      GOOGLESQL_RETURN_IF_ERROR(CollectColumnRefs(*arguments[i], &column_refs));
++      if (arguments[i]->expr() != nullptr) {
++        GOOGLESQL_RETURN_IF_ERROR(CollectColumnRefs(*arguments[i], &column_refs));
++      }
+       if (!column_refs.empty()) {
+         return absl::UnimplementedError(absl::StrCat(
+             "TVF arguments that reference columns are not supported. Arg #",
 diff --git a/googlesql/resolved_ast/validator.cc b/googlesql/resolved_ast/validator.cc
 --- a/googlesql/resolved_ast/validator.cc
 +++ b/googlesql/resolved_ast/validator.cc
-@@ -10524,3 +10524,11 @@ absl::Status Validator::ValidateInnerGraphLinearScanStructure(
+@@ -9615,6 +9615,14 @@ absl::Status Validator::ValidateInnerGraphLinearScanStructure(
+           input_scan =
+               primitive_ops[i]->GetAs<ResolvedSampleScan>()->input_scan();
            break;
 +        case RESOLVED_WITH_SCAN: {
 +          // Inlining CALL PER() replaces the TVF scan with a WITH scan whose
@@ -39,3 +54,4 @@ diff --git a/googlesql/resolved_ast/validator.cc b/googlesql/resolved_ast/valida
 +        }
          case RESOLVED_TVFSCAN:
            // The first table arg must be the GraphRefScan.
+           for (const auto& arg :
